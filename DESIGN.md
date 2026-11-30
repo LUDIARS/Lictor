@@ -393,11 +393,50 @@ successful submit makes claude write a `user` message to the JSONL, which
 `transcript-tail` surfaces via the generic `onUserMessage` callback →
 `noteUserMessage()` disarms the timer. If no user frame arrives within
 `LICTOR_SUBMIT_WATCHDOG_MS` (default 2000; `0` disables), the watchdog writes a
-lone `\r` once to force submission. It is **not** armed for picker key sequences
-(those produce a `tool_result`, not a user frame). This relies on the
-`transcript_path` rebinding above: if the tail were stuck on a stale JSONL
-post-`/clear`, the user frame would never be seen and every inject would
-spuriously force Enter.
+lone `\r` to force submission and repeats at the same interval. It is **not**
+armed for picker key sequences (those produce a `tool_result`, not a user
+frame). This relies on the `transcript_path` rebinding above: if the tail were
+stuck on a stale JSONL post-`/clear`, the user frame would never be seen and
+every inject would spuriously force Enter.
+
+Retries are bounded (`LICTOR_SUBMIT_WATCHDOG_MAX_RETRIES`, default 5). When the
+limit is reached and one more interval passes without a user frame, the
+watchdog stops pressing Enter and posts a session event to Concordia
+(`POST /v1/sessions/:id/event`, best-effort; Concordia outage only logs):
+
+```json
+{ "kind": "lictor.inject.unsubmitted",
+  "payload": { "source": "...", "chars": 123, "forced_enter_count": 5,
+               "waited_ms": 12000, "provider": "claude" } }
+```
+
+The body text is not included. This exists because a TUI can stop accepting
+Enter while the text stays in the input box (2026-11-30: after Claude Code's
+idle compaction, `[Pasted text #7 +7 lines]` stayed in the box while forced
+Enter kept firing every 2 s with no effect, invisible from outside Lictor).
+
+### Startup inject hold
+
+A Concordia inject that arrives before the wrapped TUI accepts input is lost
+(text and Enter go nowhere, no transcript is created), and a startup dialog
+such as Claude Code's "New MCP server found in this project" consumes it.
+`src/startup-inject-gate.ts` holds `onInject` deliveries until the TUI is
+ready, then waits `LICTOR_STARTUP_INJECT_SETTLE_MS` (default 1500) and
+releases them in order. Ready means:
+
+- the first pty output has been seen, and
+- for claude with the hook settings wired: the SessionStart hook has written
+  `<stateDir>/claude-transcript-<lictorId>.txt` during this launch (mtime at or
+  after spawn). Other providers, or a launch whose hook settings could not be
+  written, use first output + settle only.
+
+If injects are still held after `LICTOR_STARTUP_INJECT_NOTIFY_MS` (default
+30000), Lictor posts one `lictor.inject.held_startup` event
+(`held_count`, `waited_ms`, `startup_dialog`). Lictor never answers the
+dialog itself; approving an MCP server is a human decision. Whether Claude
+Code fires SessionStart before or after the MCP approval dialog has not been
+measured: if it fires before, the held inject is released into the dialog after
+the settle delay, as before this change.
 
 ## Delegation prompt auto-inject
 

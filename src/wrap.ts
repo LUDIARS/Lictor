@@ -62,7 +62,11 @@ import {
   resolveActiveRepoRoots,
   resolveActiveReposDir,
 } from "./active-repos.js";
-import { createSubmitWatchdog } from "./submit-watchdog.js";
+import {
+  createSubmitWatchdog,
+  DEFAULT_SUBMIT_WATCHDOG_MAX_RETRIES,
+} from "./submit-watchdog.js";
+import { createStartupInjectGate, sessionStartObservedSince } from "./startup-inject-gate.js";
 import { writeAskMarkerPrompt, type AskMarker } from "./ask-marker.js";
 import { askUserQuestionDisableArgs, planAskMarkerActivation } from "./ask-marker-activation.js";
 import { postAnswerQuestion, postResolveQuestion } from "./ask-question-relay.js";
@@ -345,13 +349,57 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   // なだけ」 の誤検知から守るために使う。 ターン起点となる経路は全てここを true にする。
   let sawSessionTurn = false;
 
+  // inject の届かなさを Concordia の session_events へ残す (Cc から見える口)。
+  // Concordia 不通・未登録なら stderr のログだけで degrade する。
+  const reportInjectProblem = (kind: string, payload: Record<string, unknown>): void => {
+    const client = ctx.concordia;
+    const sessionId = ctx.sessionId;
+    if (!client || !sessionId) return;
+    void client.event(sessionId, { kind, payload: { ...payload, provider: provider.name } })
+      .catch((err: unknown) => {
+        process.stderr.write(
+          `lictor: failed to report ${kind} to Concordia: ${(err as Error)?.message ?? String(err)}\n`,
+        );
+      });
+  };
+
   // 注入テキストが TUI の bracketed-paste で submit されず入力欄に溜まる事象の保険。
   // submitInject 後に arm し、 transcript に user フレーム (= submit 成立) が
-  // LICTOR_SUBMIT_WATCHDOG_MS 以内に出なければ Enter を 1 回補う。0 で無効化。
+  // LICTOR_SUBMIT_WATCHDOG_MS 以内に出なければ Enter を補う。 補う回数には上限
+  // (LICTOR_SUBMIT_WATCHDOG_MAX_RETRIES) があり、 上限まで押しても user フレームが
+  // 出なければ押すのをやめて Cc へ lictor.inject.unsubmitted を知らせる。
   // 発火先は ctx.ptyWriter (pty spawn 後に差さる) を実行時評価する。
   const submitWatchdog = createSubmitWatchdog({
     write: (d) => ctx.ptyWriter?.(d),
     timeoutMs: envInt(process.env.LICTOR_SUBMIT_WATCHDOG_MS, 2000),
+    maxRetries: envInt(
+      process.env.LICTOR_SUBMIT_WATCHDOG_MAX_RETRIES,
+      DEFAULT_SUBMIT_WATCHDOG_MAX_RETRIES,
+    ),
+    onGiveUp: (info) => reportInjectProblem("lictor.inject.unsubmitted", {
+      source: info.source ?? null,
+      chars: info.chars ?? null,
+      forced_enter_count: info.retries,
+      waited_ms: info.waitedMs,
+    }),
+    log: (m) => process.stderr.write(`lictor: ${m}\n`),
+  });
+
+  // 起動直後の inject 保留。 TUI が入力を受け付ける前に届いた inject は消えるため
+  // (startup-inject-gate.ts の説明を参照)、 起動完了を確かめるまで保留してから流す。
+  // 起動完了の判定 (startupBootCheck) は spawn 引数が決まった後に差し替える。
+  let startupBootCheck: () => boolean = () => true;
+  const startupInjectGate = createStartupInjectGate({
+    deliver: (text, source) => deliverInject(text, source),
+    isBooted: () => startupBootCheck(),
+    settleMs: envInt(process.env.LICTOR_STARTUP_INJECT_SETTLE_MS, 1500),
+    longHoldMs: envInt(process.env.LICTOR_STARTUP_INJECT_NOTIFY_MS, 30_000),
+    providerName: provider.name,
+    onLongHold: (info) => reportInjectProblem("lictor.inject.held_startup", {
+      held_count: info.held,
+      waited_ms: info.waitedMs,
+      startup_dialog: info.dialog,
+    }),
     log: (m) => process.stderr.write(`lictor: ${m}\n`),
   });
 
@@ -364,7 +412,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     (text) => {
       if (ctx.ptyWriter) {
         provider.submitInject(ctx.ptyWriter, text);
-        submitWatchdog.arm();
+        submitWatchdog.arm({ source: "pending-question-gate", chars: text.length });
         // 保留していた inject が flush された = ターンが始まる。 fail-loud の
         // 誤検知ガード (isSessionActive) に反映する。
         sawSessionTurn = true;
@@ -372,6 +420,43 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     },
     (msg) => process.stderr.write(`lictor: ${msg}\n`),
   );
+
+  // サニタイズ済みの Concordia inject を pty へ流す。 起動直後の保留
+  // (startupInjectGate) を抜けた後に呼ばれるので、 ここで ptyWriter が無いのは
+  // pty が既に閉じた場合に限られる。
+  function deliverInject(safe: string, source: string | null | undefined): void {
+    if (!ctx.ptyWriter) {
+      process.stderr.write(
+        `lictor: dropped inject — pty not attached (source=${logSafeSource(source)}, bytes=${safe.length})\n`,
+      );
+      return;
+    }
+    // While an AskUserQuestion picker is open, hold this inject instead
+    // of letting "text + Enter" commit the picker's default option. It is
+    // flushed once the picker resolves (transcript-tail observes the
+    // tool_result). Answers arrive via onAnswerQuestion, which bypasses
+    // the gate, so the picker can still be answered remotely.
+    //
+    // ask マーカーの質問が開いている間は **自動 inject だけ** を保留する
+    // (goal-and-go / お伺い / taskflow / Revisor 終局通知)。 これを通すと
+    // モデルが自分の質問に自分で答えて進んでしまう。 人間の発言とセッション
+    // 終了指示 (auto:session-end) は会話 / 終了を止めないためそのまま通す
+    // (回答自体は onAnswerQuestion 経由)。
+    if (pendingQuestionGate.shouldDefer(safe, { bypassesMarkerHold: bypassesMarkerHold(source) })) {
+      process.stderr.write(
+        `lictor: held inject from Concordia while question pending (source=${logSafeSource(source)})\n`,
+      );
+      return;
+    }
+    provider.submitInject(ctx.ptyWriter, safe);
+    submitWatchdog.arm({ source: logSafeSource(source), chars: safe.length });
+    sawSessionTurn = true;
+    // Telemetry breadcrumb — surface that the inject landed so the
+    // user can see who pushed what without trawling Concordia logs.
+    process.stderr.write(
+      `lictor: injected ${safe.length} bytes from Concordia (source=${logSafeSource(source)}, provider=${provider.name})\n`,
+    );
+  }
 
   // ask マーカー由来の pending-question id を覚えておく。これらは picker ではなく
   // テキスト出力なので、回答は「キー注入」ではなく「テキスト注入」で返す
@@ -423,15 +508,9 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
           });
         },
         onInject: (text, source) => {
-          // 以下の 3 つの return はいずれも 「Cc は届けたのにセッションには
-          // 何も起きない」 状態を作る。 無言で捨てると 「🙄 を押しても動かない」 の
-          // 切り分けが transcript にも log にも残らないので、 必ず理由を残す。
-          if (!ctx.ptyWriter) {
-            process.stderr.write(
-              `lictor: dropped inject — pty not attached (source=${logSafeSource(source)}, bytes=${text.length})\n`,
-            );
-            return;
-          }
+          // 以下の return はどちらも 「Cc は届けたのにセッションには何も起きない」
+          // 状態を作る。 無言で捨てると 「🙄 を押しても動かない」 の切り分けが
+          // transcript にも log にも残らないので、 必ず理由を残す。
           // Reuse the same sanitizer as /v1/keys — TUI-safe controls only.
           // 「テキスト本文 + submit キー」 の組み立て方は provider に委譲する.
           //   claude / gemini : text + \r を 1 chunk write (現行動作)
@@ -445,32 +524,8 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
             );
             return;
           }
-          // While an AskUserQuestion picker is open, hold this inject instead
-          // of letting "text + Enter" commit the picker's default option. It is
-          // flushed once the picker resolves (transcript-tail observes the
-          // tool_result). Answers arrive via onAnswerQuestion, which bypasses
-          // the gate, so the picker can still be answered remotely.
-          //
-          // ask マーカーの質問が開いている間は **自動 inject だけ** を保留する
-          // (goal-and-go / お伺い / taskflow / Revisor 終局通知)。 これを通すと
-          // モデルが自分の質問に自分で答えて進んでしまう。 人間の発言とセッション
-          // 終了指示 (auto:session-end) は会話 / 終了を止めないためそのまま通す
-          // (回答自体は onAnswerQuestion 経由)。
-          if (pendingQuestionGate.shouldDefer(safe, { bypassesMarkerHold: bypassesMarkerHold(source) })) {
-            process.stderr.write(
-              `lictor: held inject from Concordia while question pending (source=${logSafeSource(source)})\n`,
-            );
-            return;
-          }
-          const writer = ctx.ptyWriter;
-          provider.submitInject(writer, safe);
-          submitWatchdog.arm();
-          sawSessionTurn = true;
-          // Telemetry breadcrumb — surface that the inject landed so the
-          // user can see who pushed what without trawling Concordia logs.
-          process.stderr.write(
-            `lictor: injected ${safe.length} bytes from Concordia (source=${logSafeSource(source)}, provider=${provider.name})\n`,
-          );
+          // 起動直後なら TUI の準備完了まで保留し、 準備後に deliverInject で流す。
+          startupInjectGate.submit(safe, source);
         },
         onAnswerQuestion: ({ questionId, index, text }) => {
           if (!ctx.ptyWriter) {
@@ -494,7 +549,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
             const safe = sanitizeKeySeq(text);
             if (!safe) return;
             provider.submitInject(ctx.ptyWriter, safe);
-            submitWatchdog.arm();
+            submitWatchdog.arm({ source: "ask-marker-answer", chars: safe.length });
             process.stderr.write(
               `lictor: answered ask-marker question via text (qid=${questionId}, provider=${provider.name})\n`,
             );
@@ -526,7 +581,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
           const safe = sanitizeKeySeq(text);
           if (!safe) return;
           provider.submitInject(ctx.ptyWriter, safe);
-          submitWatchdog.arm();
+          submitWatchdog.arm({ source: "concordia-question-answer", chars: safe.length });
           process.stderr.write(
             `lictor: answered Concordia-originated question via text (qid=${questionId}, provider=${provider.name})\n`,
           );
@@ -567,6 +622,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     if (statTimer) clearInterval(statTimer);
     if (pollTimer) clearInterval(pollTimer);
     submitWatchdog.stop();
+    startupInjectGate.stop();
     pendingQuestionGate.forceClear();
     ctx.collaboration?.dispose();
     concordia?.liveness.close();
@@ -658,6 +714,13 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     }
   }
   if (extraSettingsPath) providerArgs.push("--settings", extraSettingsPath);
+  // claude は SessionStart hook が今回の起動で transcript state を書いたことを
+  // 起動完了の印にする (hook を配線できなかった起動では最初の出力 + settle だけで判定)。
+  if (extraSettingsPath && concordia) {
+    const bootStatePath = claudeTranscriptStatePath(activeReposStateDir, concordia.id);
+    const bootSinceMs = Date.now();
+    startupBootCheck = () => sessionStartObservedSince(bootStatePath, bootSinceMs);
+  }
 
   // Claude のセッション ID 固定束縛 (`--session-id <uuid>`) は撤去した。
   //
@@ -942,7 +1005,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
         // 他の submitInject 呼び出しと同様、Enter が TUI に取りこぼされた場合に
         // transcript の user フレーム観測まで再送する保険をここでも起動する
         // (#598: 委託 prompt の Enter 未送信でセッションが空プロンプトのまま止まる事象)。
-        submitWatchdog.arm();
+        submitWatchdog.arm({ source: "delegation-prompt", chars: text.length });
         // delegation プロンプトの自動注入 = このセッションの最初のターン。
         sawSessionTurn = true;
       },
@@ -1123,6 +1186,8 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     // First output from the wrapped CLI means its TUI is alive; arm the
     // one-shot delegation inject (fires after delayMs). Harmless when null.
     delegationInjector?.notifyData();
+    // 起動直後の inject 保留ゲートにも TUI の描画開始を知らせる。
+    startupInjectGate.noteOutput(data);
     try {
       process.stdout.write(data);
     } catch {

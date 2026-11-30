@@ -228,6 +228,9 @@ stripped first).
 | `LICTOR_DELEGATION_INJECT_DELAY_MS` | `2500` | Delay after first pty output before the delegation prompt is injected (lets the TUI finish drawing) |
 | `LICTOR_DEBUG`               | (unset)     | Set to `1` to print degradation reasons (e.g. Vestigium failed to load) as a single stderr line. Only the provider wrappers and `cli local-agent` load Vestigium, so short-lived `lictor cli ...` prints nothing either way. Off by default so hook paths stay clean |
 | `LICTOR_SUBMIT_WATCHDOG_MS`  | `2000`      | After a relay text inject (`submitInject`), silently retry `\r` at this interval until a `user` frame appears (bracketed-paste fallback). `0` disables. See DESIGN "Submit watchdog" |
+| `LICTOR_SUBMIT_WATCHDOG_MAX_RETRIES` | `5` | Upper bound on forced `\r` retries per inject. When reached without a `user` frame the watchdog stops and posts a `lictor.inject.unsubmitted` session event to Concordia (best-effort) |
+| `LICTOR_STARTUP_INJECT_SETTLE_MS` | `1500` | Concordia injects that arrive before the TUI is ready are held; once ready, wait this long before releasing them. See DESIGN "Startup inject hold" |
+| `LICTOR_STARTUP_INJECT_NOTIFY_MS` | `30000` | If injects are still held after this long, post one `lictor.inject.held_startup` session event (includes a detected startup dialog such as `mcp-server-approval`) |
 
 ### Following `/clear` (transcript re-pin)
 
