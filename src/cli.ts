@@ -93,6 +93,8 @@ Usage:
   lictor --version | -v                Print lictor version and exit.
 
 Notes:
+  - LICTOR_INITIAL_PROMPT_FILE=<absolute path> hands \`lictor claude\` its first
+    request as a launch argument instead of typing it (UTF-8, max 64 KiB).
   - \`lictor claude ...\` exports LICTOR_PORT, LICTOR_PID, LICTOR_SESSION_ID,
     LICTOR_PERSONA_NAME, LICTOR_ROLE_LABEL into the spawned Claude Code
     process, so any subprocess (Bash tool, hooks, MCP) can reach the sidecar

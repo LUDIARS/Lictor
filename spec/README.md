@@ -33,6 +33,7 @@ spec/
 | [transcript-relay.md](feature/transcript-relay.md) | ラップ中 CLI の transcript 読み取り・転送 |
 | [permission-proxy.md](feature/permission-proxy.md) | PreToolUse 許可判断の Concordia 中継 |
 | [delegation-inject.md](feature/delegation-inject.md) | 委託 prompt の自動貼付・送信 |
+| [initial-prompt-launch-arg.md](feature/initial-prompt-launch-arg.md) | 最初の依頼文を打鍵せず起動引数で渡す |
 | [codex-first-turn-transcript-sequence.md](feature/codex-first-turn-transcript-sequence.md) | App ServerでのCodex ID確定、delegation/interactive分岐、初回`transcript_logs`永続化 |
 | [task-protocol.md](feature/task-protocol.md) | 現在タスク/ブランチの宣言と skill 反映 |
 | [active-repo-reporting.md](feature/active-repo-reporting.md) | worktreeを本体repo rootへ正準化してCcへ一覧報告 |

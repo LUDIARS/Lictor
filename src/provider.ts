@@ -94,6 +94,15 @@ export interface ProviderConfig {
    */
   submitInject: (write: (data: string) => void, text: string) => void;
   /**
+   * 起動時の最初の依頼を位置引数で渡せる provider が、 その引数列を組む関数。
+   * 戻り値は provider 引数の **末尾** に置く。 未定義の provider は起動引数で渡さず
+   * 打鍵経路 ({@link submitInject}) を使う (initial-prompt.ts)。
+   *
+   *  - claude: `["--", prompt]`。 `--add-dir` / `--disallowedTools` は後続の語を
+   *    取り込む可変長オプションなので、 `--` で区切らないと依頼文が値として食われる。
+   */
+  initialPromptArgs?: (prompt: string) => string[];
+  /**
    * Transcript JSONL を discover するためのディレクトリを返す.
    *
    *  - claude : `~/.claude/projects/<cwdKey>/` (Claude が cwd 単位で session
@@ -552,6 +561,7 @@ export const PROVIDERS: Record<string, ProviderConfig> = {
     concordiaProvider: "claude-code",
     displayName: "Claude Code",
     submitInject: submitInjectSingleWrite,
+    initialPromptArgs: (prompt) => ["--", prompt],
     transcriptDir: claudeTranscriptDir,
     extractSessionId: extractUuid,
     // claude CLI は `--session-id <uuid>` で session を固定でき、 jsonl は

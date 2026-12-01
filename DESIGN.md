@@ -438,6 +438,44 @@ Code fires SessionStart before or after the MCP approval dialog has not been
 measured: if it fires before, the held inject is released into the dialog after
 the settle delay, as before this change.
 
+## Initial prompt as a launch argument
+
+Typing the first request into the pty can lose it (see "Startup inject hold":
+the hold cannot know whether a startup dialog will swallow the text). A caller
+can instead hand Lictor a file through env `LICTOR_INITIAL_PROMPT_FILE`, and
+the wrapped CLI receives the request as part of its own command line.
+
+It is an env var, not a `lictor` option: provider args pass through untouched,
+and Concordia already merges env into its spawns.
+
+- `src/initial-prompt.ts` validates the file (C0/DEL stripped from the path,
+  absolute, regular file, at most 64 KiB, strict UTF-8, non-empty), copies the
+  normalized body to `<sessionDir>/initial-prompt.md`, and builds the args. The
+  source may live anywhere because the caller cannot know the Lictor session id
+  before spawning; only the path on the command line is confined to the session
+  dir, which claude already reads through `--add-dir`.
+- `wrap.ts` appends the provider's `initialPromptArgs` **last**. For claude:
+  `-- "次のファイルを読み、その依頼に従ってください: <staged path>"`. The `--` is
+  required because `--add-dir` and `--disallowedTools` are variadic and would
+  otherwise take the prompt as a value. The body never goes on the command line
+  (`cmd.exe /c` has an 8191-character limit and fragile quoting).
+- Only providers that declare `initialPromptArgs` use this (claude today).
+- `src/initial-prompt-echo.ts` sits in front of the startup inject gate: after
+  an argument delivery, the first inject whose normalized body matches is
+  dropped; later ones pass as deliberate resends. A delegation prompt with the
+  same body is not pasted either. The caller may therefore keep injecting the
+  same text without knowing which route was taken.
+- When the argument route is not possible, Lictor launches as before and posts
+  (best-effort) a session event, without body or path:
+
+```json
+{ "kind": "lictor.initial_prompt.fallback",
+  "payload": { "reason": "file-too-large", "provider": "claude" } }
+```
+
+The caller's inject then delivers the request through the pty route. Reason
+codes are listed in `spec/feature/initial-prompt-launch-arg.md`.
+
 ## Delegation prompt auto-inject
 
 When Concordia spawns a lictor-wrapped agent via `POST /v1/delegation/invoke`,

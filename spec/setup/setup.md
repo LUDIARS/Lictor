@@ -84,6 +84,7 @@ node_modules に symlink を張るだけでビルドしない。submodule を ch
 | `CONCORDIA_HOST` | `127.0.0.1` | Concordia の listen 先 |
 | `CONCORDIA_PORT` | `11111` | Concordia backend port (本体 concordia.config.json に合わせる。 通常は spawn 時注入) |
 | `LICTOR_DISABLE_CONCORDIA` | (unset) | `1` で Concordia 連携を完全に skip |
+| `LICTOR_INITIAL_PROMPT_FILE` | (unset) | 最初の依頼文ファイル (絶対 path、UTF-8、64 KiB 以下)。claude には打鍵せず起動引数で渡す。仕様は [initial-prompt-launch-arg](../feature/initial-prompt-launch-arg.md) |
 | `CONCORDIA_DELEGATION_PROMPT_FILE` | (unset) | Concordia `/v1/delegation/invoke` が描画した prompt ファイル。TUI 起動後に貼付+送信 |
 | `LICTOR_DELEGATION_INJECT_DELAY_MS` | `2500` | 初回 pty 出力後、委託 prompt 注入までの遅延（TUI 描画待ち） |
 | `LICTOR_DELEGATION_INJECT_VERIFY_MS` | `45000` | legacy 委託 prompt 送信後の到達確認待ち。`0` で再送無効 |

@@ -48,6 +48,11 @@ then `PATH`, then `%USERPROFILE%/.grok/bin/grok.exe` on Windows or
 `.agents/`, and `.claude/`. Lictor sends injected text and Enter in two steps.
 Transcript relay and session pinning are unsupported for Grok.
 
+A caller that starts a session with a first request sets
+`LICTOR_INITIAL_PROMPT_FILE=<absolute path>`. `lictor claude` then passes it as a
+launch argument instead of typing it; the other providers ignore it and rely on
+the caller's inject. See [the spec](spec/feature/initial-prompt-launch-arg.md).
+
 Claude/Codex/Gemini/agy/Grok share the title/Concordia/session-meta/pty surface; only the
 skill-injection paths differ. Codex's own `--add-dir` widens the writable
 sandbox but doesn't trigger skill scanning, so `/v1/skill` returns 503 for
@@ -224,6 +229,7 @@ stripped first).
 | `CONCORDIA_SPAWN_CWD_MODE`   | (unset)     | `provided` when the caller selected a project cwd, otherwise `omitted`. Accepted only together with `CONCORDIA_SPAWN_ID`. |
 | `LICTOR_DISABLE_CONCORDIA`   | (unset)     | Set to `1` to skip Concordia registration entirely (v0.0 behavior) |
 | `LICTOR_PIN_TRANSCRIPT`      | (unset)     | Set to `1` to pin the session-id (`--session-id`) and export `LICTOR_TRANSCRIPT_FILE` to the child even when Concordia is disabled. For headless workers that need to read their own transcript |
+| `LICTOR_INITIAL_PROMPT_FILE` | (unset) | Absolute path of a UTF-8 file (max 64 KiB) holding the first request. Lictor copies it into the session dir and, for claude, appends `-- "次のファイルを読み、その依頼に従ってください: <copy>"` to the launch args instead of typing the text; a matching first inject is then dropped. Other providers or a failed check launch as before and post `lictor.initial_prompt.fallback`. Not inherited by the child. See DESIGN "Initial prompt as a launch argument" |
 | `CONCORDIA_DELEGATION_PROMPT_FILE` | (unset) | Set by Concordia `/v1/delegation/invoke` to a rendered prompt file. Lictor reads it and pastes+submits it into the wrapped CLI once the TUI is up (delegation auto-inject) |
 | `LICTOR_DELEGATION_INJECT_DELAY_MS` | `2500` | Delay after first pty output before the delegation prompt is injected (lets the TUI finish drawing) |
 | `LICTOR_DEBUG`               | (unset)     | Set to `1` to print degradation reasons (e.g. Vestigium failed to load) as a single stderr line. Only the provider wrappers and `cli local-agent` load Vestigium, so short-lived `lictor cli ...` prints nothing either way. Off by default so hook paths stay clean |

@@ -67,6 +67,8 @@ import {
   DEFAULT_SUBMIT_WATCHDOG_MAX_RETRIES,
 } from "./submit-watchdog.js";
 import { createStartupInjectGate, sessionStartObservedSince } from "./startup-inject-gate.js";
+import { INITIAL_PROMPT_ENV, planInitialPrompt } from "./initial-prompt.js";
+import { createInitialPromptEchoFilter } from "./initial-prompt-echo.js";
 import { writeAskMarkerPrompt, type AskMarker } from "./ask-marker.js";
 import { askUserQuestionDisableArgs, planAskMarkerActivation } from "./ask-marker-activation.js";
 import { postAnswerQuestion, postResolveQuestion } from "./ask-question-relay.js";
@@ -403,6 +405,31 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     log: (m) => process.stderr.write(`lictor: ${m}\n`),
   });
 
+  // 最初の依頼文を起動引数で渡す (initial-prompt.ts)。 inject を受ける reactor より
+  // 前に決め、 同じ本文が打鍵経路へ重ねて流れないようにする。
+  const initialPrompt = planInitialPrompt({
+    env: process.env,
+    provider,
+    sessionDir: injector?.sessionDir ?? null,
+    userArgs: args,
+  });
+  if (initialPrompt.kind === "argument") {
+    // 引数の依頼が最初のターンになる (transcript の fail-loud ガードに反映)。
+    sawSessionTurn = true;
+    process.stderr.write("lictor: initial prompt will be passed as a launch argument\n");
+  } else if (initialPrompt.kind === "fallback") {
+    // path はローカル構成を含むため、 理由コードだけを出す。
+    process.stderr.write(
+      `lictor: initial prompt not passed as a launch argument (reason=${initialPrompt.reason})\n`,
+    );
+    reportInjectProblem("lictor.initial_prompt.fallback", { reason: initialPrompt.reason });
+  }
+  const initialPromptEcho = createInitialPromptEchoFilter({
+    deliveredText: initialPrompt.kind === "argument" ? initialPrompt.text : null,
+    forward: (text, source) => startupInjectGate.submit(text, source),
+    log: (m) => process.stderr.write(`lictor: ${m}\n`),
+  });
+
   // Holds ordinary pty injects while an AskUserQuestion picker is open, so a
   // stray Discord message / `/enter` / Codex submit-fallback can't commit the
   // picker's default option before the user actually answers. Opened/closed by
@@ -524,8 +551,9 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
             );
             return;
           }
-          // 起動直後なら TUI の準備完了まで保留し、 準備後に deliverInject で流す。
-          startupInjectGate.submit(safe, source);
+          // 起動引数で渡した依頼文と同じものは捨てる。 それ以外は、 起動直後なら TUI の
+          // 準備完了まで保留し、 準備後に deliverInject で流す。
+          initialPromptEcho.submit(safe, source);
         },
         onAnswerQuestion: ({ questionId, index, text }) => {
           if (!ctx.ptyWriter) {
@@ -670,6 +698,8 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     ),
     concordia?.id ?? null,
   );
+  // この起動だけの指定。 子の中で起動する別の wrapper へ引き継がせない。
+  delete env[INITIAL_PROMPT_ENV];
   if (concordia) {
     if (meta.persona?.name) env.LICTOR_PERSONA_NAME = String(meta.persona.name);
     if (meta.role_label) env.LICTOR_ROLE_LABEL = meta.role_label;
@@ -940,6 +970,8 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
       process.stderr.write("lictor: could not create the private agy transcript binding log\n");
     }
   }
+  // `--` 以降は全て位置引数になるため、 他の引数を足し終えた最後に置く。
+  if (initialPrompt.kind === "argument") providerArgs.push(...initialPrompt.args);
   const ptyFile = isWindows ? process.env.ComSpec ?? "cmd.exe" : effectiveBinary;
   const ptyArgs = isWindows ? ["/d", "/s", "/c", effectiveBinary, ...providerArgs] : providerArgs;
   const ptyTerm = normalizePtyTerm(env.TERM);
@@ -997,7 +1029,9 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   // rendered prompt. We paste+submit it once, after the TUI has had time to
   // draw (armed on first pty output). Best-effort; no env → no-op.
   let delegationInjector: DelegationInjector | null = null;
-  if (delegationPrompt && transport === "legacy") {
+  // 起動引数で渡した本文と同じ委託 prompt は打鍵しない。
+  if (delegationPrompt && transport === "legacy"
+    && !initialPromptEcho.isDelivered(delegationPrompt.text)) {
     delegationInjector = createDelegationInjector({
       prompt: delegationPrompt,
       submit: (text) => {

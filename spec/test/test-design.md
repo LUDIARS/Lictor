@@ -22,6 +22,8 @@ CI（`.github/workflows/ci.yml`）で build / typecheck / unit / smoke-sidecar �
 - **Concordia 連携**: `concordia.test.ts`（登録）、`event-reactor.test.ts`、
   `task-relay.test.ts`、`discord-channels.test.ts`、`ask-question-relay.test.ts`、
   `permission-proxy.test.ts`、`delegation-inject.test.ts`、`transcript-tail.test.ts`。
+- **最初の依頼文の起動引数渡し**: `initial-prompt.test.ts`（path / 内容の検査、引数組み立て、
+  非対応 provider の縮退）、`initial-prompt-echo.test.ts`（同じ本文を打鍵経路へ重ねない）。
 - **chat CLI 入力**: `chat-input.test.ts`（位置引数互換、UTF-8 ファイルの日本語・改行・
   引用符・BOM 保持規則、入力エラーの秘匿・未送信、失敗時の再送なし）。
   HTTP はモックで捕捉し、sidecar や実配送を起動しない。
