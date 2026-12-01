@@ -415,6 +415,40 @@ Enter while the text stays in the input box (2026-11-30: after Claude Code's
 idle compaction, `[Pasted text #7 +7 lines]` stayed in the box while forced
 Enter kept firing every 2 s with no effect, invisible from outside Lictor).
 
+### One socket per session, held until dispatch is ready
+
+Concordia emits the first inject about 1.5 s after the register response, once,
+with no acknowledgement and no resend. The reactor cannot be built until the
+sidecar, skills and `ctx` exist, which took 8–9 s on a loaded machine. Lictor
+used to open a message-less liveness socket at registration and replace it with
+a dispatching one later; whatever reached the first socket was discarded, and
+nothing recorded the loss.
+
+`src/session-channel.ts` now opens the only socket right after registration,
+waits up to 1 s for it to open (later synchronous setup would otherwise delay
+the handshake), and `wrap.ts` attaches the reactor to it. Nothing is closed or
+reopened. Until attach, `src/session-event-relay.ts` keeps the delivery events
+addressed to this session (`session.inject`, `question.answered`,
+`taskflow.completion_detected`; at most 50, for at most 120 s) and the latest
+`hello`, which `SessionCollaboration` needs to mark itself connected. The rest
+of the broadcast is not kept: `/ws` carries every session's events and would
+push the deliveries out. Attach replays in arrival order, so injects then enter
+the startup inject hold below. An answer to a Concordia-originated question that
+arrives before the TUI is ready joins the same hold.
+
+Every discarded delivery is posted (best-effort, no body) as:
+
+```json
+{ "kind": "lictor.inject.dropped",
+  "payload": { "stage": "pre_attach", "reason": "hold_expired",
+               "event_type": "session.inject", "source": "...", "chars": 123,
+               "provider": "claude" } }
+```
+
+Stages and reasons are listed in `spec/feature/session-event-hold.md`. Events
+emitted while no socket is connected (handshake still pending, or between a
+disconnect and the reconnect) are not recoverable on the Lictor side.
+
 ### Startup inject hold
 
 A Concordia inject that arrives before the wrapped TUI accepts input is lost

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   createStartupInjectGate,
   detectStartupDialog,
+  holdAnswerUntilReady,
   sessionStartObservedSince,
   type StartupInjectGateOptions,
 } from "../src/startup-inject-gate.js";
@@ -149,4 +150,45 @@ test("sessionStartObservedSince: only counts a state file written by this launch
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("startup-inject-gate: every inject it discards is reported", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const drops: Array<[string, string | null | undefined]> = [];
+  const { gate } = makeGate({
+    onDrop: (info) => drops.push([info.reason, info.source]),
+  });
+  for (let i = 0; i < 21; i += 1) gate.submit("x", `s${i}`);
+  assert.deepEqual(drops, [["hold_queue_full", "s0"]]);
+  gate.stop();
+  assert.equal(drops.length, 21);
+  assert.deepEqual(drops[1], ["session_ending", "s1"]);
+  gate.submit("late", "late");
+  assert.deepEqual(drops.at(-1), ["session_ending", "late"]);
+});
+
+test("startup-inject-gate: a failed release is reported", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const drops: string[] = [];
+  const { gate } = makeGate({
+    deliver: () => { throw new Error("write failed"); },
+    onDrop: (info) => drops.push(info.reason),
+  });
+  gate.submit("x", "s");
+  gate.noteOutput("ready");
+  advance(t, 110);
+  assert.deepEqual(drops, ["delivery_failed"]);
+  gate.stop();
+});
+
+test("startup-inject-gate: early answers are held; TUI questions and later answers are not", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { gate, delivered } = makeGate();
+  assert.equal(holdAnswerUntilReady(gate, { text: "tui", isTuiQuestion: true }), false);
+  assert.equal(holdAnswerUntilReady(gate, { text: "early", isTuiQuestion: false }), true);
+  gate.noteOutput("ready");
+  advance(t, 110);
+  assert.deepEqual(delivered, [["early", "concordia-question-answer"]]);
+  assert.equal(holdAnswerUntilReady(gate, { text: "later", isTuiQuestion: false }), false);
+  gate.stop();
 });

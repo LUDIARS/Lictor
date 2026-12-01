@@ -5,10 +5,10 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)src/(?:memory-loader|skill-injector|delegation-inject|initial-prompt|initial-prompt-echo|inject-origin|pending-tasks|harness-hook|event-reactor|conflict-watcher|fs-rpc)\\.ts$"
+      "pathPattern": "(^|/)src/(?:memory-loader|skill-injector|delegation-inject|initial-prompt|initial-prompt-echo|inject-origin|inject-report|startup-inject-gate|pending-tasks|harness-hook|event-reactor|conflict-watcher|fs-rpc)\\.ts$"
     },
     {
-      "pathPattern": "(^|/)tests/(?:conflict-watcher|delegation-inject|event-reactor|fs-rpc|harness-hook|initial-prompt|initial-prompt-echo|inject-origin|memory-loader|pending-tasks|skill-injector)\\.test\\.ts$"
+      "pathPattern": "(^|/)tests/(?:conflict-watcher|delegation-inject|event-reactor|fs-rpc|harness-hook|initial-prompt|initial-prompt-echo|inject-origin|inject-report|memory-loader|pending-tasks|skill-injector|startup-inject-gate)\\.test\\.ts$"
     }
   ]
 }

@@ -268,7 +268,12 @@ When `lictor claude ...` starts, it:
    `host`, and metadata (wt_session, pid, ...).
 2. Opens a WebSocket to `ws://<concordia>/ws?session=<id>` for liveness —
    Concordia treats an active WS as the heartbeat substitute, so Lictor
-   doesn't have to POST heartbeats.
+   doesn't have to POST heartbeats. The same socket carries Concordia's
+   events for the whole session. Injects and answers that arrive before the
+   wrapper can handle them are held and released in order; one that has to be
+   discarded (queue full, held over 120 s, session ending, no pty, handler
+   error) is posted as a `lictor.inject.dropped` session event with a reason
+   and no body. See [the spec](spec/feature/session-event-hold.md).
 3. Computes an **auto title** from `(persona, repo leaf, branch, dirty,
    unpushed)` and emits it as the initial OSC. Auto title refreshes every
    stat cycle. A `POST /v1/title` from a hook sets a manual override that

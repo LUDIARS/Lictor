@@ -22,6 +22,11 @@ CI（`.github/workflows/ci.yml`）で build / typecheck / unit / smoke-sidecar �
 - **Concordia 連携**: `concordia.test.ts`（登録）、`event-reactor.test.ts`、
   `task-relay.test.ts`、`discord-channels.test.ts`、`ask-question-relay.test.ts`、
   `permission-proxy.test.ts`、`delegation-inject.test.ts`、`transcript-tail.test.ts`。
+- **登録直後の配送**: `session-channel.test.ts`（擬似 WebSocket サーバへ接続し、reactor の
+  準備前に届いた inject / 回答が順に届くこと、接続を張り替えないこと）、
+  `session-event-relay.test.ts`（保持の対象・上限・期限・終了時の通知）、
+  `startup-inject-gate.test.ts`、`inject-report.test.ts`（本文を載せない通知）。
+  Cc と Lictor の連携を直すときは、再現する回帰テストを同じ変更に入れる。
 - **最初の依頼文の起動引数渡し**: `initial-prompt.test.ts`（path / 内容の検査、引数組み立て、
   非対応 provider の縮退）、`initial-prompt-echo.test.ts`（同じ本文を打鍵経路へ重ねない）。
 - **chat CLI 入力**: `chat-input.test.ts`（位置引数互換、UTF-8 ファイルの日本語・改行・

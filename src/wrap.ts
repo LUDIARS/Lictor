@@ -8,7 +8,11 @@ import { createUserActivitySignal } from "./user-activity.js";
 import { seedWorkspaceTrust, shouldSeedWorkspaceTrust } from "./workspace-trust-seed.js";
 import { releaseSessionDirTrust, seedSessionDirTrust } from "./session-dir-trust.js";
 import { concordiaSpawnSessionMetadata } from "./spawn-context.js";
-import { ConcordiaClient, loadConcordiaConfig, type LivenessHandle } from "./concordia.js";
+import { ConcordiaClient, loadConcordiaConfig } from "./concordia.js";
+import { openSessionChannel, type SessionChannel } from "./session-channel.js";
+import {
+  createInjectReporter, INJECT_DROPPED_KIND, injectDropPayload, logSafeSource, type InjectDrop,
+} from "./inject-report.js";
 import { gatherRepoStat } from "./stat.js";
 import { withRepoOrigin } from "./repo-origin.js";
 import { renderSkillMd, SkillInjector } from "./skill-injector.js";
@@ -66,7 +70,9 @@ import {
   createSubmitWatchdog,
   DEFAULT_SUBMIT_WATCHDOG_MAX_RETRIES,
 } from "./submit-watchdog.js";
-import { createStartupInjectGate, sessionStartObservedSince } from "./startup-inject-gate.js";
+import {
+  createStartupInjectGate, holdAnswerUntilReady, sessionStartObservedSince,
+} from "./startup-inject-gate.js";
 import { INITIAL_PROMPT_ENV, planInitialPrompt } from "./initial-prompt.js";
 import { createInitialPromptEchoFilter } from "./initial-prompt-echo.js";
 import { writeAskMarkerPrompt, type AskMarker } from "./ask-marker.js";
@@ -204,6 +210,9 @@ function envInt(raw: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+/** 登録直後に WebSocket の接続成立を待つ上限 (ms)。 超えても起動は続ける。 */
+const SESSION_CHANNEL_OPEN_WAIT_MS = 1_000;
+
 /**
  * claude-desktop 由来の「子セッション」 マーカー env キー。
  *
@@ -244,20 +253,6 @@ export function stripChildSessionEnv(
   if (provider.name !== "claude") return out;
   for (const key of CHILD_SESSION_ENV_KEYS) delete out[key];
   return out;
-}
-
-/**
- * Concordia 由来の `source` を stderr 診断行に埋めるための整形。
- *
- * stderr は wrapper の実端末に直結しているため、 生の source をそのまま流すと
- * リモートイベントが ESC/CSI を送り込んで端末を操作できてしまう (osc.ts の
- * `sanitizeTitle` と同じ信頼境界)。 C0/DEL を落とし、 診断目的に十分な長さで cap する。
- */
-function logSafeSource(source: string | null | undefined): string {
-  if (typeof source !== "string" || source.length === 0) return "?";
-  // eslint-disable-next-line no-control-regex -- C0/DEL を意図的に対象にしている
-  const stripped = source.replace(/[\x00-\x1f\x7f]/g, "");
-  return stripped.length === 0 ? "?" : stripped.slice(0, 120);
 }
 
 export async function runWrapped(args: string[], provider: ProviderConfig = PROVIDERS.claude): Promise<void> {
@@ -353,16 +348,14 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
 
   // inject の届かなさを Concordia の session_events へ残す (Cc から見える口)。
   // Concordia 不通・未登録なら stderr のログだけで degrade する。
-  const reportInjectProblem = (kind: string, payload: Record<string, unknown>): void => {
-    const client = ctx.concordia;
-    const sessionId = ctx.sessionId;
-    if (!client || !sessionId) return;
-    void client.event(sessionId, { kind, payload: { ...payload, provider: provider.name } })
-      .catch((err: unknown) => {
-        process.stderr.write(
-          `lictor: failed to report ${kind} to Concordia: ${(err as Error)?.message ?? String(err)}\n`,
-        );
-      });
+  const reportInjectProblem = createInjectReporter(
+    () => (ctx.concordia && ctx.sessionId
+      ? { client: ctx.concordia, sessionId: ctx.sessionId }
+      : null),
+    provider.name,
+  );
+  const reportInjectDrop = (drop: InjectDrop): void => {
+    reportInjectProblem(INJECT_DROPPED_KIND, injectDropPayload(drop));
   };
 
   // 注入テキストが TUI の bracketed-paste で submit されず入力欄に溜まる事象の保険。
@@ -401,6 +394,9 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
       held_count: info.held,
       waited_ms: info.waitedMs,
       startup_dialog: info.dialog,
+    }),
+    onDrop: (info) => reportInjectDrop({
+      ...info, stage: "startup_gate", eventType: "session.inject",
     }),
     log: (m) => process.stderr.write(`lictor: ${m}\n`),
   });
@@ -456,6 +452,8 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
       process.stderr.write(
         `lictor: dropped inject — pty not attached (source=${logSafeSource(source)}, bytes=${safe.length})\n`,
       );
+      reportInjectDrop({ stage: "delivery", reason: "pty_not_attached",
+        eventType: "session.inject", source, chars: safe.length });
       return;
     }
     // While an AskUserQuestion picker is open, hold this inject instead
@@ -506,7 +504,6 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
 
   // WS reactor — attach AFTER ctx so the dispatcher can read live state.
   if (concordia) {
-    concordia.liveness.close(); // close the pre-ctx liveness opened by tryRegisterConcordia
     const dispatch = (msg: unknown): void => reactToEvent(msg, {
         meta: ctx.meta,
         titleState: ctx.titleState,
@@ -556,10 +553,20 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
           initialPromptEcho.submit(safe, source);
         },
         onAnswerQuestion: ({ questionId, index, text }) => {
+          // TUI の準備前に届いた回答は、 inject と同じ保留に載せて準備後に流す。
+          const early = sanitizeKeySeq(text);
+          if (early && holdAnswerUntilReady(startupInjectGate, {
+            text: early,
+            isTuiQuestion: markerQuestionIds.has(questionId)
+              || pickerQuestionIds.has(questionId)
+              || locallyAnsweredMarkerQuestionIds.has(questionId),
+          })) return;
           if (!ctx.ptyWriter) {
             process.stderr.write(
               `lictor: dropped answer — pty not attached (qid=${questionId})\n`,
             );
+            reportInjectDrop({ stage: "delivery", reason: "pty_not_attached",
+              eventType: "question.answered", source: null, chars: text.length });
             return;
           }
           sawSessionTurn = true;
@@ -621,9 +628,11 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
       text => dispatch({ type: "session.inject", target_session_id: concordia.id,
         text, source: "auto:collaboration" }));
     ctx.collaboration = collaboration;
-    concordia.liveness = concordia.client.openLiveness(concordia.id, concordia.enrollment,
-      msg => { collaboration.onEvent(msg); dispatch(msg); },
-      () => collaboration.disconnected());
+    // 登録直後に開いた接続へ dispatch を差す。 それまでに届いた分はここで流れる。
+    concordia.channel.attach({
+      onMessage: msg => { collaboration.onEvent(msg); dispatch(msg); },
+      onDisconnect: () => collaboration.disconnected(),
+    });
   }
 
   // Periodic stat polling — only when Concordia is reachable.
@@ -653,7 +662,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     startupInjectGate.stop();
     pendingQuestionGate.forceClear();
     ctx.collaboration?.dispose();
-    concordia?.liveness.close();
+    concordia?.channel.close();
     sidecar.close();
     resetTitle();
     injector?.cleanup();
@@ -1459,8 +1468,8 @@ interface ConcordiaSlot {
   enrollment: string | null;
   persona: Meta["persona"];
   roleLabel: string | null;
-  /** Mutable — wrap.ts swaps this out after ctx is built to attach the reactor. */
-  liveness: LivenessHandle;
+  /** Opened right after registration; wrap.ts attaches the reactor once ctx is built. */
+  channel: SessionChannel;
 }
 
 async function unregisterConcordiaSession(concordia: ConcordiaSlot | null): Promise<void> {
@@ -1512,14 +1521,24 @@ async function tryRegisterConcordia(
         ...spawnMetadata,
       },
     }));
-    const liveness = client.openLiveness(id, enrollment);
+    const report = createInjectReporter(
+      () => ({ client, sessionId: registered.id }),
+      provider.name,
+    );
+    const channel = openSessionChannel(client, registered.id, enrollment, {
+      onDrop: (drop) => report(INJECT_DROPPED_KIND, injectDropPayload(drop)),
+      log: (m) => process.stderr.write(`lictor: ${m}\n`),
+    });
+    // Cc は登録の少し後に最初の inject を一度だけ流す。 後続の同期処理で接続が
+    // 遅れないよう、 成立を (上限付きで) 待ってから進む。
+    await channel.waitUntilOpen(SESSION_CHANNEL_OPEN_WAIT_MS);
     return {
       client,
       id: registered.id,
       enrollment,
       persona: registered.persona,
       roleLabel: registered.roleLabel,
-      liveness,
+      channel,
     };
   } catch (err) {
     process.stderr.write(

@@ -18,7 +18,7 @@
 
 import { statSync } from "node:fs";
 
-/** 保留できる inject の上限。 超えた分は古いものから捨ててログに残す。 */
+/** 保留できる inject の上限。 超えた分は古いものから捨てて知らせる。 */
 const MAX_HELD = 20;
 
 /** 確認画面検出のために保持する直近出力の上限。 */
@@ -38,8 +38,16 @@ export interface StartupInjectGateOptions {
   /** provider 名 (確認画面の文言照合に使う)。 */
   providerName: string;
   onLongHold?: (info: { held: number; waitedMs: number; dialog: string | null }) => void;
+  /** inject を流せずに捨てるたびに呼ぶ。 */
+  onDrop?: (info: StartupInjectDrop) => void;
   log?: (msg: string) => void;
   now?: () => number;
+}
+
+export interface StartupInjectDrop {
+  reason: "hold_queue_full" | "session_ending" | "delivery_failed";
+  source: string | null | undefined;
+  chars: number;
 }
 
 export interface StartupInjectGate {
@@ -49,7 +57,7 @@ export interface StartupInjectGate {
   noteOutput: (data: string) => void;
   /** 保留を解いて流し始めたか。 */
   isOpen: () => boolean;
-  /** タイマーを止め、 保留分を捨てる。 */
+  /** タイマーを止め、 保留分を捨てて知らせる。 */
   stop: () => void;
 }
 
@@ -94,6 +102,20 @@ export function sessionStartObservedSince(statePath: string, sinceMs: number): b
   }
 }
 
+/**
+ * 質問への回答のうち TUI の準備前に届いたものを、 inject と同じ保留へ載せる。 載せたら
+ * true。 picker / ask マーカーの質問は transcript が出てから登録されるので
+ * (`isTuiQuestion`)、 ここでは扱わず呼び出し側の回答経路に任せる。
+ */
+export function holdAnswerUntilReady(
+  gate: Pick<StartupInjectGate, "isOpen" | "submit">,
+  answer: { text: string; isTuiQuestion: boolean },
+): boolean {
+  if (gate.isOpen() || answer.isTuiQuestion) return false;
+  gate.submit(answer.text, "concordia-question-answer");
+  return true;
+}
+
 export function createStartupInjectGate(opts: StartupInjectGateOptions): StartupInjectGate {
   const now = opts.now ?? Date.now;
   const pollMs = opts.pollMs && opts.pollMs > 0 ? opts.pollMs : 250;
@@ -107,6 +129,18 @@ export function createStartupInjectGate(opts: StartupInjectGateOptions): Startup
   let outputTail = "";
   let pollTimer: NodeJS.Timeout | null = null;
   let settleTimer: NodeJS.Timeout | null = null;
+
+  const drop = (
+    reason: StartupInjectDrop["reason"],
+    item: { text: string; source: string | null | undefined },
+  ): void => {
+    opts.log?.(`startup inject gate: dropped inject (reason=${reason})`);
+    try {
+      opts.onDrop?.({ reason, source: item.source, chars: item.text.length });
+    } catch {
+      /* 通知は best-effort。 */
+    }
+  };
 
   const flush = (): void => {
     settleTimer = null;
@@ -125,6 +159,7 @@ export function createStartupInjectGate(opts: StartupInjectGateOptions): Startup
         opts.deliver(item.text, item.source);
       } catch (error) {
         opts.log?.(`startup inject gate: deliver failed: ${(error as Error).message}`);
+        drop("delivery_failed", item);
       }
     }
   };
@@ -165,14 +200,17 @@ export function createStartupInjectGate(opts: StartupInjectGateOptions): Startup
 
   return {
     submit: (text, source) => {
-      if (stopped) return;
+      if (stopped) {
+        drop("session_ending", { text, source });
+        return;
+      }
       if (open) {
         opts.deliver(text, source);
         return;
       }
       if (held.length >= MAX_HELD) {
-        held.shift();
-        opts.log?.(`startup inject gate: hold queue full; dropped oldest held inject`);
+        const oldest = held.shift();
+        if (oldest) drop("hold_queue_full", oldest);
       }
       held.push({ text, source });
       if (firstHeldAt === null) firstHeldAt = now();
@@ -188,7 +226,7 @@ export function createStartupInjectGate(opts: StartupInjectGateOptions): Startup
     isOpen: () => open,
     stop: () => {
       stopped = true;
-      held.length = 0;
+      for (const item of held.splice(0, held.length)) drop("session_ending", item);
       if (pollTimer) clearInterval(pollTimer);
       if (settleTimer) clearTimeout(settleTimer);
       pollTimer = null;

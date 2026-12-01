@@ -308,6 +308,7 @@ export class LivenessHandle {
   private closed = false;
   private retryMs = 1000;
   private timer: NodeJS.Timeout | null = null;
+  private readonly openWaiters = new Set<(opened: boolean) => void>();
 
   constructor(
     private readonly cfg: ConcordiaConfig,
@@ -323,8 +324,32 @@ export class LivenessHandle {
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
+  /**
+   * Resolve `true` once the socket is open. Resolves `false` when the current
+   * attempt closes, when the handle is closed, or after `timeoutMs`; the
+   * reconnect loop keeps running either way.
+   */
+  whenOpen(timeoutMs: number): Promise<boolean> {
+    if (this.isOpen()) return Promise.resolve(true);
+    if (this.closed) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const done = (opened: boolean): void => {
+        clearTimeout(timer);
+        this.openWaiters.delete(done);
+        resolve(opened);
+      };
+      const timer = setTimeout(done, timeoutMs, false);
+      this.openWaiters.add(done);
+    });
+  }
+
+  private settleOpenWaiters(opened: boolean): void {
+    for (const waiter of [...this.openWaiters]) waiter(opened);
+  }
+
   close(): void {
     this.closed = true;
+    this.settleOpenWaiters(false);
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -348,9 +373,11 @@ export class LivenessHandle {
       this.ws = ws;
       ws.addEventListener("open", () => {
         this.retryMs = 1000;
+        this.settleOpenWaiters(true);
       });
       ws.addEventListener("close", (event) => {
         this.ws = null;
+        this.settleOpenWaiters(false);
         this.onDisconnect?.();
         if (isTerminalLivenessClose(event.code)) {
           this.closed = true;

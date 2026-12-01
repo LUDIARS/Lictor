@@ -9,7 +9,7 @@
     { "pathPattern": "(^|/)src/implementation-bind\\.ts$" },
     { "pathPattern": "(^|/)tests/implementation-(bind|tools)\\.test\\.ts$" },
     {
-      "pathPattern": "(^|/)src/(?:active-repos|chat-input|claude-json|cli|client|concordia|concordia-types|exit-deadline|graceful-exit|meta|provider-runtime-metadata|repo-origin|runtime-model-effort|session-archive|session-dir-key|session-dir-trust|session-end-skill|session-id-hook|session-shutdown|session-state-authority|session-state-skill|sidecar|spawn-context|submit-watchdog|task-relay|version|vestigium|workspace-trust-seed|wrap)\\.ts$"
+      "pathPattern": "(^|/)src/(?:active-repos|chat-input|claude-json|cli|client|concordia|concordia-types|exit-deadline|graceful-exit|meta|provider-runtime-metadata|repo-origin|runtime-model-effort|session-archive|session-channel|session-dir-key|session-dir-trust|session-end-skill|session-event-relay|session-id-hook|session-shutdown|session-state-authority|session-state-skill|sidecar|spawn-context|submit-watchdog|task-relay|version|vestigium|workspace-trust-seed|wrap)\\.ts$"
     },
     {
       "pathPattern": "(^|/)src/contracts/(?:chat-input\\.contract|contract-runtime|session-dir-release\\.contract|session-dir-trust\\.contract)\\.ts$"

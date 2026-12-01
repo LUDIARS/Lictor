@@ -1,6 +1,6 @@
 # 最初の依頼文が打鍵で届かず担当が待機し続ける
 
-- Status: mitigated (Concordia 側が依頼文ファイルを渡すまで効かない。打鍵が落ちる原因は未特定)
+- Status: mitigated (Concordia 側が依頼文ファイルを渡すまで効かない)
 - Detected: 2026-12-01
 - Actio task: `actio:8a3203bb-9f8b-497e-8f2c-d6de381b3e31` (不具合: `91cd06f8-8293-48af-b074-dc860afe45e7`)
 
@@ -14,7 +14,10 @@ Cc が立てたセッション (repo-brief のリポ担当) への最初の依�
 最初の依頼文は PTY への打鍵 (`submitInject` / `startupInjectGate`) だけで届けていた。打鍵は
 受け取られたかを知れず、TUI が入力を受け付けていないと本文ごと消える。
 [2026-11-30 の保留ゲート](2026-11-30-inject-not-submitted.md)を入れた後も起きた。この件で
-打鍵がどの時点で落ちたかは、Lictor のコードと記録からは特定していない。
+打鍵がどの時点で落ちたかは、この時点では特定できなかった。
+
+追記 (2026-12-01): 打鍵より前に失う原因の 1 つを特定した
+([登録直後の inject が捨てられる](2026-12-01-startup-ws-inject-drop.md))。
 
 ## Resolution
 

@@ -8,7 +8,8 @@ Lictor を Concordia（multi-agent セッション調整サービス）の sidec
 1. **登録** — 起動時に `POST /v1/sessions`（生成 session id + cwd + persona 要求）。
    返ってきた persona / role_label を env と meta に反映。
 2. **生存** — `GET /ws?session=<id>` で WS 接続を維持。切断で lost 判定。
-   heartbeat の POST は不要。
+   heartbeat の POST は不要。接続は登録直後に開いた 1 本を使い続け、reactor の準備前に届いた
+   配送イベントは保持する（[`session-event-hold.md`](session-event-hold.md)）。
 3. **stat ポーリング** — 10 分周期で git 現況（branch / 未push / 未マージ / 直近
    commit）を集めて `POST /v1/stat/<id>`（[`../../src/stat.ts`](../../src/stat.ts)）。
    active repo の変化時は、本体リポ root に正準化した `active_repos` も session PATCH
