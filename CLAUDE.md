@@ -56,9 +56,11 @@ spawning a real claude.
 
 ## Skill injection module (v0.2)
 
-- The per-session dir lives in `~/.lictor/sessions/` (`src/session-dir.ts`).
-  Never put it under `~/.claude` and never pass it with `--add-dir`
-  (`tests/session-dir-location.test.ts` guards both).
+- The per-session dir lives in `<workspace>/.lictor/sessions/`
+  (`src/session-dir.ts`). Never create it under the user's home, and pass it with
+  `--add-dir` only when the workspace root is already trusted; never write that
+  trust (`tests/session-dir-location.test.ts` guards this). Tests construct
+  `SkillInjector` with an explicit temp `sessionsRoot`.
 - `src/skill-injector.ts` owns the per-session dir lifecycle. Always go
   through `writeSkill` / `deleteSkill` — they enforce the name regex and
   the 32 KiB body cap. Never `writeFileSync` directly into `skillsDir`.

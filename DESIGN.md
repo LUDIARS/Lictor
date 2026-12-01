@@ -231,50 +231,60 @@ to the pty must use the same pattern; never call `ctx.ptyWriter(rawInput)`.
 
 ## Skill injection (v0.2)
 
-Lictor is the parent of claude — therefore it can write files claude loads at
-startup. We use that to inject **session-scoped** skills without polluting the
-user's global `~/.claude/skills/`.
+Lictor is the parent of claude — therefore it can write files into
+locations claude scans at startup. We use that to inject **session-scoped**
+skills without polluting the user's global `~/.claude/skills/`.
 
 ### Layout
 
 ```
-~/.lictor/sessions/<id>/
-  plugin/                                   passed as --plugin-dir
-    .claude-plugin/plugin.json              name = "lictor"
-    skills/
-      <name>/SKILL.md                       name, description, "read current.md"
-      <name>/current.md                     the current content
-  lictor-hook-settings.json                 passed as --settings
-  ask-marker-system-prompt.txt
-  initial-prompt.md
+<workspace>/.lictor/                        .gitignore = "*"
+  sessions/<id>/
+    .claude/
+      skills/
+        lictor-persona/SKILL.md          (from Concordia persona.skill_template)
+        lictor-session-context/SKILL.md  (memory digest for cwd's repo)
+        <user-injected via POST>/SKILL.md
+    lictor-hook-settings.json
+    ask-marker-system-prompt.txt
+    initial-prompt.md
 ```
 
-Skills appear as `lictor:<name>`. The settings file allows `Read` under the
-session dir, and carries Lictor's hooks when Concordia is up. On exit Lictor
-removes the whole `<sessionDir>`.
+Lictor passes `--add-dir <sessionDir>` to `claude`, so claude scans
+`<sessionDir>/.claude/skills/` alongside its usual locations. On exit
+Lictor removes the whole `<sessionDir>` — no manual cleanup, no leftover
+skill clutter.
 
-### Why outside `~/.claude`, and why not `--add-dir`
+### Where the session dir lives
 
-Until 2026-12-01 the session dir was `~/.claude/lictor/sessions/<id>`, passed
-with `--add-dir`. claude asks workspace trust for every added folder, and a
-session dir is new every launch, so sessions stopped on "Adding a new
-directory … (No, exit / Yes, add it)"; the default exits. Writing a trust
-record into `~/.claude.json` before each launch still produced the prompt and
-kept creating folders inside claude's own configuration area.
+The session dir is created under the Ars workspace, never under the user's home.
+`src/session-dir.ts` resolves the workspace from `LUDIARS_ROOT`,
+`CONCORDIA_WORKSPACE_ROOT`, `EXCUBITOR_ARS_ROOT` or `ARS_ROOT`, else from the
+cwd ancestor that holds `.claude/hooks/harness-guard.mjs`. Until 2026-12-01 it
+was `~/.claude/lictor/sessions/<id>`, a new untrusted folder on every launch, so
+sessions stopped on claude's "Adding a new directory" prompt (default: exit).
 
-- `--plugin-dir` loads skills for this session only and is not an added folder,
-  so there is nothing to confirm.
-- `~/.claude/skills/` stays untouched: a session skill there would leak into
-  every concurrent claude.
-- A folder under a trusted checkout was rejected: it depends on this machine's
-  trust records and writes into the user's repository.
-- Cleanup stays one `rmSync`.
+`--add-dir` is passed only when the workspace root itself is already trusted in
+claude's config; Lictor never writes that trust. When there is no usable
+workspace, or it is untrusted, the session still starts, without a fallback
+location, and posts `lictor.session_dir.unavailable`. Without a session dir
+there are no skills and no Lictor hooks (permission relay, transcript binding),
+so a workspace inside the user's home is not supported.
 
-`src/claude-session-launch.ts` is the only place that builds these arguments,
-and `tests/session-dir-location.test.ts` fails if `--add-dir` or a
-`~/.claude` session path comes back. See
-`spec/feature/session-dir-location.md` for what was read from the claude 2.1.333
-binary and what has not been verified by launching claude.
+### Why `--add-dir` and not `~/.claude/skills/<id>/` or `--plugin-dir`
+
+- `~/.claude/skills/` is shared across all sessions globally. A session-
+  specific skill there leaks into every other concurrent Claude Code
+  invocation until cleaned up. `--add-dir` scopes the skill to this one
+  session.
+- `--plugin-dir` has no folder-trust prompt, but it renames skills to
+  `lictor:<name>`, keeps the body and description read at launch, and does not
+  see skills added later. Under a trusted workspace `--add-dir` has none of
+  these costs.
+- Cleanup is atomic — `rmSync` of one dir vs. cherry-picking from a
+  shared dir.
+- Crash safety — orphaned `<id>` dirs are obvious garbage; a leaked
+  skill in `~/.claude/skills/` is invisible noise.
 
 ### What gets seeded at startup
 
@@ -291,21 +301,24 @@ binary and what has not been verified by launching claude.
    Top 3 are pasted, total capped at 8 KiB. `MEMORY.md` (the index) is
    skipped — claude loads it on its own.
 
-### Mid-session updates
+### Mid-session updates and the watcher gotcha
 
-claude reads a plugin's `SKILL.md` at load time, keeps that body, and does not
-watch `--plugin-dir` folders. So `SKILL.md` only points at `current.md`, which
-claude reads on each invocation:
+Claude Code watches `~/.claude/skills/**/SKILL.md` (and `--add-dir`
+equivalents) for file changes. Edits to an *existing* SKILL.md reload
+live in subsequent turns. But a **brand-new directory** is only
+discovered at scan time (session start).
 
-- Rewriting any seeded skill → reflected on the next invocation.
-- A never-before-seen skill name, or a changed description → not visible until
-  restart. `POST /v1/skill` still answers 200 for the write.
+Lictor's `POST /v1/skill {name, content}` creates the directory if
+needed and writes the SKILL.md, so:
+- Overwriting `lictor-persona` or `lictor-session-context` → reflected
+  in the next turn.
+- Creating a never-before-seen `my-new-skill` name → file is written,
+  but claude won't notice until restart. The 200 response is honest
+  about the write; runtime visibility is a separate question.
 
-Skills whose content arrives after launch (`lictor-pending-tasks`,
-`lictor-conflicts`, `lictor-current-task`, `lictor-session-state`) are seeded
-empty before spawn with fixed descriptions (`src/live-skills.ts`). A count or
-branch in a description no longer reaches claude, so a newly queued pending task
-is not announced through the skill list.
+We could trigger a fake hot-reload by also `touch`-ing a known existing
+SKILL.md after a new dir is created, but that's a hack we don't enable
+by default.
 
 ### Trust boundary
 
@@ -314,8 +327,8 @@ is not announced through the skill list.
   hostile path.
 - Content: 32 KiB cap per skill so a runaway hook can't flood the
   context window.
-- The skill dir is under `~/.lictor/sessions/<sessionId>/` —
-  always inside the user's own home, never world-writable.
+- The skill dir is under `<workspace>/.lictor/sessions/<sessionId>/` and
+  inherits the workspace's permissions.
 
 ## Transcript relay + pull
 
@@ -498,10 +511,10 @@ and Concordia already merges env into its spawns.
   normalized body to `<sessionDir>/initial-prompt.md`, and builds the args. The
   source may live anywhere because the caller cannot know the Lictor session id
   before spawning; only the path on the command line is confined to the session
-  dir, which the session settings allow claude to read.
+  dir, which claude already reads through `--add-dir`.
 - `wrap.ts` appends the provider's `initialPromptArgs` **last**. For claude:
   `-- "次のファイルを読み、その依頼に従ってください: <staged path>"`. The `--` is
-  required because options such as `--disallowedTools` are variadic and would
+  required because `--add-dir` and `--disallowedTools` are variadic and would
   otherwise take the prompt as a value. The body never goes on the command line
   (`cmd.exe /c` has an 8191-character limit and fragile quoting).
 - Only providers that declare `initialPromptArgs` use this (claude today).
@@ -555,7 +568,7 @@ without a real pty or timer.
 |---------|------|
 | v0.0    | Title set/reset, meta GET, health |
 | v0.1    | Concordia integration: register / WS / persona / 10-min stat / chat-event-conflicts proxies / auto title |
-| v0.2    | Skill injection: per-session skill dir, persona + memory seeds, mid-session POST /v1/skill |
+| v0.2    | Skill injection: per-session `--add-dir`, persona + memory seeds, mid-session POST /v1/skill |
 | **v0.3**| **pty wrapper (node-pty) + `/v1/rename` keystroke injection + `lictor cli rename` + `tests/local-server.mjs` dev harness** |
 | v0.4    | Windows Terminal pane discovery via `WT_SESSION` + `wt.exe focus-tab`; cross-tab "focus this session" command |
 | v0.5    | Generic hook host — users register handler scripts under `~/.claude/lictor/hooks/`, lictor dispatches based on Claude Code hook events relayed by the wrapped claude |

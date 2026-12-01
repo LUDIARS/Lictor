@@ -1,34 +1,27 @@
 /**
- * 回帰テスト: セッション用フォルダを `~/.claude` の下に作らず、 `--add-dir` で渡さないこと
+ * 回帰テスト: セッション用フォルダを Ars ワークスペース直下に作り、 ユーザーフォルダ
+ * (homedir 配下) には作らないこと。 未 trust のフォルダを `--add-dir` に渡さないこと
  * (actio:69dc1914-38a9-4e5d-9acc-c7ebdabd21cc)。
  *
- * claude の起動引数と作成ファイルを組み立てる本物の関数を一時ホームで実行する。
- * claude は起動せず、 本物の `~/.claude` には触れない。
+ * claude の起動引数と作成ファイルを組み立てる本物の関数を、 一時ワークスペースと一時ホームで
+ * 実行する。 claude は起動せず、 本物の設定には触れない。
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAskMarkerPrompt } from "../src/ask-marker.js";
-import {
-  claudeReadRule,
-  prepareClaudeSessionLaunch,
-  type ClaudeSessionLaunchInput,
-} from "../src/claude-session-launch.js";
+import { isWorkspaceTrusted, prepareClaudeSessionLaunch } from "../src/claude-session-launch.js";
 import { buildLictorHookSettings } from "../src/harness-hook.js";
 import { INITIAL_PROMPT_ENV, planInitialPrompt } from "../src/initial-prompt.js";
-import { LIVE_SKILLS, seedLiveSkills } from "../src/live-skills.js";
 import { PROVIDERS } from "../src/provider.js";
-import { lictorSessionsRoot } from "../src/session-dir.js";
-import { SkillInjector } from "../src/skill-injector.js";
+import { isInsideDirectory, resolveSessionRoot, WORKSPACE_ROOT_ENV_KEYS } from "../src/session-dir.js";
+import { openSessionStore, type OpenSessionStoreInput } from "../src/session-store.js";
 import { seedTaskProtocolSkill } from "../src/task-relay.js";
-
-function isInside(path: string, parent: string): boolean {
-  const rel = relative(parent, path);
-  return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
-}
 
 function filesUnder(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -37,119 +30,191 @@ function filesUnder(dir: string): string[] {
   });
 }
 
-/** wrap.ts が claude 起動時に行うのと同じ順で、 引数とセッション用ファイルを作る。 */
-function launchInTempHome(overrides: Partial<ClaudeSessionLaunchInput> = {}) {
-  const home = mkdtempSync(join(tmpdir(), "lictor-launch-"));
-  const injector = new SkillInjector("lictor-test", "claude-plugin-dir", { homeRoot: home });
-  seedLiveSkills(injector);
-  seedTaskProtocolSkill(injector);
-  const request = join(home, "request.md");
-  writeFileSync(request, "依頼", "utf8");
-  const initialPrompt = planInitialPrompt({
-    env: { [INITIAL_PROMPT_ENV]: request },
-    provider: PROVIDERS.claude,
-    sessionDir: injector.sessionDir,
-    userArgs: [],
-  });
-  const askMarkerPath = writeAskMarkerPrompt(injector.sessionDir);
-  const launch = prepareClaudeSessionLaunch({
-    sessionDir: injector.sessionDir,
-    pluginDir: injector.pluginDir,
-    userArgs: ["--model", "x"],
-    hooks: () => buildLictorHookSettings(null, join(home, "state")),
+/** 一時ワークスペースと、 その外にある一時ホーム。 */
+function fixture(trusted = true) {
+  const base = mkdtempSync(join(tmpdir(), "lictor-session-dir-"));
+  const workspace = join(base, "workspace");
+  const home = join(base, "home");
+  mkdirSync(workspace);
+  mkdirSync(home);
+  const claudeJson = join(base, "claude.json");
+  const projects = trusted ? { [workspace.replace(/\\/g, "/")]: { hasTrustDialogAccepted: true } } : {};
+  writeFileSync(claudeJson, JSON.stringify({ projects }), "utf8");
+  const input = (overrides: Partial<OpenSessionStoreInput> = {}): OpenSessionStoreInput => ({
+    sessionId: "lictor-test",
+    strategy: "claude-add-dir",
+    env: { LUDIARS_ROOT: workspace },
+    cwd: workspace,
+    home,
+    claudeJsonPath: claudeJson,
     ...overrides,
   });
-  assert.equal(initialPrompt.kind, "argument");
-  return { home, injector, launch, askMarkerPath, initialPrompt };
+  return { base, workspace, home, claudeJson, input, remove: () => rmSync(base, { recursive: true, force: true }) };
 }
 
-test("session dir: nothing is created under ~/.claude", () => {
-  const { home, injector, launch, askMarkerPath, initialPrompt } = launchInTempHome();
+test("session dir: every session file is created under the workspace, none under the user home", () => {
+  const f = fixture();
   try {
-    const claudeHome = join(home, ".claude");
-    assert.equal(existsSync(claudeHome), false);
-    assert.equal(isInside(lictorSessionsRoot(homedir()), join(homedir(), ".claude")), false);
-    assert.ok(isInside(injector.sessionDir, lictorSessionsRoot(home)));
+    const store = openSessionStore(f.input());
+    assert.equal(store.problem, null);
+    const injector = store.injector;
+    assert.ok(injector);
+    assert.equal(injector.sessionDir, join(f.workspace, ".lictor", "sessions", "lictor-test"));
 
-    const settingsPath = launch.args[launch.args.indexOf("--settings") + 1];
-    const stagedPath = initialPrompt.kind === "argument" ? initialPrompt.stagedPath : "";
-    for (const path of [injector.pluginDir, injector.skillsDir, settingsPath, askMarkerPath, stagedPath]) {
-      assert.ok(isInside(path, injector.sessionDir), path);
-      assert.equal(isInside(path, claudeHome), false, path);
-    }
-    for (const skill of LIVE_SKILLS) {
-      assert.ok(existsSync(join(injector.skillsDir, skill.name, "SKILL.md")), skill.name);
-    }
-    for (const file of filesUnder(home)) assert.equal(isInside(file, claudeHome), false, file);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test("claude launch args: the new session folder is never passed with --add-dir", () => {
-  const { home, injector, launch, initialPrompt } = launchInTempHome();
-  try {
-    const all = [...launch.args, ...(initialPrompt.kind === "argument" ? initialPrompt.args : [])];
-    assert.equal(all.some((a) => a === "--add-dir" || a.startsWith("--add-dir=")), false);
-    assert.deepEqual(launch.args, [
-      "--plugin-dir", injector.pluginDir,
-      "--model", "x",
-      "--settings", join(injector.sessionDir, "lictor-hook-settings.json"),
-    ]);
-    const settings = JSON.parse(readFileSync(launch.args.at(-1) as string, "utf8"));
-    assert.deepEqual(settings.permissions, { allow: [claudeReadRule(injector.sessionDir)] });
-    // 追加フォルダを設定ファイル経由でも渡さない。
-    assert.equal(settings.permissions.additionalDirectories, undefined);
-    assert.ok(settings.hooks.SessionStart);
+    seedTaskProtocolSkill(injector);
+    const request = join(f.base, "request.md");
+    writeFileSync(request, "依頼", "utf8");
+    const prompt = planInitialPrompt({
+      env: { [INITIAL_PROMPT_ENV]: request },
+      provider: PROVIDERS.claude,
+      sessionDir: injector.sessionDir,
+      userArgs: [],
+    });
+    assert.equal(prompt.kind, "argument");
+    const askMarker = writeAskMarkerPrompt(injector.sessionDir);
+    const launch = prepareClaudeSessionLaunch({
+      sessionDir: injector.sessionDir,
+      addSessionDir: store.addSessionDir,
+      userArgs: ["--model", "x"],
+      hooks: () => buildLictorHookSettings(null, join(f.workspace, "state")),
+    });
+    const settings = join(injector.sessionDir, "lictor-hook-settings.json");
+    assert.deepEqual(launch.args, ["--add-dir", injector.sessionDir, "--model", "x", "--settings", settings]);
     assert.equal(launch.hooksWired, true);
+
+    const paths = [injector.sessionDir, injector.skillsDir, askMarker, settings,
+      prompt.kind === "argument" ? prompt.stagedPath : ""];
+    for (const path of paths) {
+      assert.ok(isInsideDirectory(path, f.workspace), path);
+      assert.equal(isInsideDirectory(path, f.home), false, path);
+    }
+    assert.deepEqual(filesUnder(f.home), []);
+    // ワークスペースの .gitignore には触れず、 .lictor 自身で追跡対象から外す。
+    assert.equal(readFileSync(join(f.workspace, ".lictor", ".gitignore"), "utf8"), "*\n");
+    assert.equal(existsSync(join(f.workspace, ".gitignore")), false);
+    injector.cleanup();
+    assert.equal(existsSync(injector.sessionDir), false);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    f.remove();
   }
 });
 
-test("claude launch args: without hooks the read rule is still granted", () => {
-  const { home, launch } = launchInTempHome({ hooks: null, userArgs: [] });
+test("session dir: an untrusted workspace is never passed with --add-dir, and nothing is written to trust it", () => {
+  const f = fixture(false);
   try {
-    const settings = JSON.parse(readFileSync(launch.args.at(-1) as string, "utf8"));
-    assert.deepEqual(Object.keys(settings), ["permissions"]);
-    assert.equal(launch.hooksWired, false);
+    const before = readFileSync(f.claudeJson, "utf8");
+    const store = openSessionStore(f.input());
+    assert.equal(store.problem, "workspace-untrusted");
+    assert.equal(store.addSessionDir, false);
+    assert.ok(store.injector);
+    const launch = prepareClaudeSessionLaunch({
+      sessionDir: store.injector.sessionDir,
+      addSessionDir: store.addSessionDir,
+      userArgs: ["--model", "x"],
+      hooks: null,
+    });
+    assert.deepEqual(launch.args, ["--model", "x"]);
+    assert.equal(readFileSync(f.claudeJson, "utf8"), before);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    f.remove();
   }
 });
 
-test("claude launch args: without hooks a caller's --settings is left alone", () => {
-  for (const userArgs of [["--settings", "mine.json"], ["--settings={}"]]) {
-    const { home, injector, launch } = launchInTempHome({ hooks: null, userArgs });
-    try {
-      assert.deepEqual(launch.args, ["--plugin-dir", injector.pluginDir, ...userArgs]);
-    } finally {
-      rmSync(home, { recursive: true, force: true });
+test("session dir: unresolved or user-home workspaces get no session folder and no fallback", () => {
+  const f = fixture();
+  try {
+    const inHome = join(f.home, "workspace");
+    mkdirSync(inHome);
+    const cases: Array<[NodeJS.ProcessEnv, string]> = [
+      [{}, "workspace-root-unresolved"],
+      [{ LUDIARS_ROOT: "relative/root" }, "workspace-root-not-absolute"],
+      [{ LUDIARS_ROOT: join(f.base, "missing") }, "workspace-root-missing"],
+      [{ LUDIARS_ROOT: f.home }, "workspace-root-in-user-home"],
+      [{ LUDIARS_ROOT: inHome }, "workspace-root-in-user-home"],
+    ];
+    for (const [env, reason] of cases) {
+      const store = openSessionStore(f.input({ env, cwd: f.base }));
+      assert.deepEqual(store, { injector: null, addSessionDir: false, problem: reason });
+    }
+    assert.deepEqual(filesUnder(f.home), []);
+    assert.equal(existsSync(join(f.base, ".lictor")), false);
+  } finally {
+    f.remove();
+  }
+});
+
+test("session dir: a folder that cannot be created is reported", () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.workspace, ".lictor"), "not a directory", "utf8");
+    assert.equal(openSessionStore(f.input()).problem, "session-dir-create-failed");
+  } finally {
+    f.remove();
+  }
+});
+
+test("workspace root: env order, then the harness-guard ancestor of cwd", () => {
+  const f = fixture();
+  try {
+    for (const key of WORKSPACE_ROOT_ENV_KEYS) {
+      const found = resolveSessionRoot({ env: { [key]: f.workspace }, cwd: f.base, home: f.home });
+      assert.equal(found.ok && found.workspaceRoot, resolve(f.workspace), key);
+    }
+    const first = resolveSessionRoot({
+      env: { ARS_ROOT: f.base, LUDIARS_ROOT: f.workspace }, cwd: f.base, home: f.home,
+    });
+    assert.equal(first.ok && first.workspaceRoot, resolve(f.workspace));
+
+    mkdirSync(join(f.workspace, ".claude", "hooks"), { recursive: true });
+    writeFileSync(join(f.workspace, ".claude", "hooks", "harness-guard.mjs"), "", "utf8");
+    const repo = join(f.workspace, "Repo", "src");
+    mkdirSync(repo, { recursive: true });
+    const walked = resolveSessionRoot({ env: {}, cwd: repo, home: f.home });
+    assert.equal(walked.ok && walked.workspaceRoot, resolve(f.workspace));
+  } finally {
+    f.remove();
+  }
+});
+
+test("workspace trust: only the accepted workspace root counts", () => {
+  const f = fixture(false);
+  try {
+    const write = (projects: unknown) => writeFileSync(f.claudeJson, JSON.stringify({ projects }), "utf8");
+    const key = f.workspace.replace(/\\/g, "/");
+    write({ [`${key}/Repo`]: { hasTrustDialogAccepted: true }, [key]: { hasTrustDialogAccepted: false } });
+    assert.equal(isWorkspaceTrusted(f.workspace, f.claudeJson), false);
+    write({ [`${key}/`.replace(/\/$/, "")]: { hasTrustDialogAccepted: true } });
+    assert.equal(isWorkspaceTrusted(f.workspace, f.claudeJson), true);
+    writeFileSync(f.claudeJson, "{broken", "utf8");
+    assert.equal(isWorkspaceTrusted(f.workspace, f.claudeJson), false);
+    assert.equal(isWorkspaceTrusted(f.workspace, join(f.base, "none.json")), false);
+  } finally {
+    f.remove();
+  }
+});
+
+test("source guard: tests never build a session folder without an explicit root", () => {
+  const tests = fileURLToPath(new URL(".", import.meta.url));
+  for (const entry of readdirSync(tests, { withFileTypes: true })) {
+    if (!entry.isFile() || !/\.(ts|mjs)$/.test(entry.name)) continue;
+    const text = readFileSync(join(tests, entry.name), "utf8");
+    for (const call of text.matchAll(/new SkillInjector\(([\s\S]*?)\)[;,]/g)) {
+      assert.match(call[1], /sessionsRoot/, entry.name);
     }
   }
 });
 
-test("claude launch args: a settings write failure keeps the plugin and reports why", () => {
-  const { home, launch } = launchInTempHome({ sessionDir: join(tmpdir(), "lictor-no-such", "dir") });
-  try {
-    assert.equal(launch.args.includes("--settings"), false);
-    assert.equal(launch.hooksWired, false);
-    assert.ok(launch.settingsError);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test("claudeReadRule: absolute paths in claude's rule syntax", () => {
-  assert.equal(claudeReadRule("C:\\Users\\a\\.lictor\\sessions\\s"), "Read(//c/Users/a/.lictor/sessions/s/**)");
-  assert.equal(claudeReadRule("/home/a/.lictor/sessions/s/"), "Read(//home/a/.lictor/sessions/s/**)");
-});
-
-test("source guard: no module builds an --add-dir argument or a ~/.claude session path", () => {
+test("source guard: session paths never come from the user home", () => {
   const src = fileURLToPath(new URL("../src", import.meta.url));
+  for (const name of ["session-dir.ts", "session-store.ts", "skill-injector.ts", "claude-session-launch.ts"]) {
+    assert.doesNotMatch(readFileSync(join(src, name), "utf8"), /\bhomedir\s*\(|node:os/, name);
+  }
   for (const file of filesUnder(src)) {
     const text = readFileSync(file, "utf8");
-    assert.doesNotMatch(text, /["'`]--add-dir(=[^"'`\s]*)?["'`]\s*[,\])+]/, file);
     assert.doesNotMatch(text, /["']\.claude["'],\s*["']lictor["']/, file);
+    // --add-dir を組み立ててよいのは trust を確かめる 1 か所だけ。
+    if (!file.endsWith("claude-session-launch.ts")) {
+      assert.doesNotMatch(text, /["'`]--add-dir(=[^"'`\s]*)?["'`]\s*[,\])+]/, file);
+    }
   }
 });

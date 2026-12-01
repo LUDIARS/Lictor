@@ -8,11 +8,11 @@ import {
 } from "../src/provider.js";
 import { resolveGrokTranscriptPin } from "../src/grok-transcript-pin.js";
 
-test("PROVIDERS registers claude with claude-plugin-dir skill strategy", () => {
+test("PROVIDERS registers claude with claude-add-dir skill strategy", () => {
   const p = PROVIDERS.claude;
   assert.equal(p.name, "claude");
   assert.equal(p.binary, "claude");
-  assert.equal(p.skillStrategy, "claude-plugin-dir");
+  assert.equal(p.skillStrategy, "claude-add-dir");
   assert.equal(p.supportsSkills, true);
   assert.equal(p.concordiaProvider, "claude-code");
 });

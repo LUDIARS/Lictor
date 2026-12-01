@@ -6,13 +6,15 @@
 供給する。
 
 ## 振る舞い（[`../../src/skill-injector.ts`](../../src/skill-injector.ts)）
-- セッション専用ディレクトリの plugin を `--plugin-dir` で claude に渡す
-  （置き場所と渡し方は [`session-dir-location.md`](session-dir-location.md)）。
+- Ars ワークスペース直下のセッション専用ディレクトリを `--add-dir` で claude に渡す
+  （置き場所と渡す条件は [`session-dir-location.md`](session-dir-location.md)）
+  （`~/.claude/skills/<id>/` ではなく add-dir 方式。理由は
+  [`../../DESIGN.md`](../../DESIGN.md) §Why `--add-dir`）。
 - `writeSkill` / `deleteSkill` のみを通す（name 正規表現 + 32 KiB body cap を強制。
   `writeFileSync` 直書き禁止）。
 - 起動時シード: persona / session-context / task-protocol などを書き出す。
-- mid-session 更新: `POST /v1/skill {name, content}` は内容ファイルを書き換え、claude は
-  次の呼び出しで読み直す。新しい名前と description の変更は再起動まで反映されない。
+- mid-session 更新: `POST /v1/skill {name, content}` で上書 → claude が live-reload。
+  watcher の取りこぼし対策あり（[`../../DESIGN.md`](../../DESIGN.md) §watcher gotcha）。
 - `GET /v1/skill` で注入済一覧、`DELETE /v1/skill/<name>` で削除。
 
 ## repo 関連メモリ供給

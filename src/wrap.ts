@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
+import { homedir } from "node:os";
 import * as pty from "node-pty";
 import { buildAnswerSequence, sanitizeKeySeq, startSidecar, type SidecarContext, type TitleState } from "./sidecar.js";
 import { gatherBaseMeta, type Meta } from "./meta.js";
@@ -7,7 +8,7 @@ import { resetTitle } from "./osc.js";
 import { createUserActivitySignal } from "./user-activity.js";
 import { seedWorkspaceTrust, shouldSeedWorkspaceTrust } from "./workspace-trust-seed.js";
 import { prepareClaudeSessionLaunch } from "./claude-session-launch.js";
-import { seedLiveSkills } from "./live-skills.js";
+import { openSessionStore, SESSION_DIR_UNAVAILABLE_KIND } from "./session-store.js";
 import { concordiaSpawnSessionMetadata } from "./spawn-context.js";
 import { ConcordiaClient, loadConcordiaConfig } from "./concordia.js";
 import { openSessionChannel, type SessionChannel } from "./session-channel.js";
@@ -274,16 +275,21 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
 
   const titleState: TitleState = { manualOverride: null };
 
-  // Claude skill injection writes to a session-scoped plugin passed via
-  // --plugin-dir. Providers with the "none" strategy, including Codex, never
-  // construct an injector.
+  // Claude skill injection writes to a session-scoped directory under the Ars
+  // workspace, passed via --add-dir (session-store.ts). Providers with the
+  // "none" strategy, including Codex, never construct an injector.
   const sessionIdForSkills = (concordia?.id ?? `lictor-${randomUUID()}`).replace(/[^a-zA-Z0-9-]/g, "-");
-  const injector = provider.supportsSkills
-    ? new SkillInjector(sessionIdForSkills, provider.skillStrategy)
+  const sessionStore = provider.supportsSkills
+    ? openSessionStore({
+      sessionId: sessionIdForSkills,
+      strategy: provider.skillStrategy,
+      env: process.env,
+      cwd: meta.cwd,
+      home: homedir(),
+    })
     : null;
+  const injector = sessionStore?.injector ?? null;
   if (injector) {
-    // 起動後に初めて作る skill は claude に見えないので、 内容が後から届くものも先に作る。
-    if (concordia) seedLiveSkills(injector);
     seedSkills(injector, meta);
     seedTaskProtocolSkill(injector);
   }
@@ -360,6 +366,11 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   const reportInjectDrop = (drop: InjectDrop): void => {
     reportInjectProblem(INJECT_DROPPED_KIND, injectDropPayload(drop));
   };
+  if (sessionStore?.problem) {
+    // path はローカル構成を含むため、 理由コードだけを出す。
+    process.stderr.write(`lictor: session dir unavailable to claude (reason=${sessionStore.problem})\n`);
+    reportInjectProblem(SESSION_DIR_UNAVAILABLE_KIND, { reason: sessionStore.problem });
+  }
 
   // 注入テキストが TUI の bracketed-paste で submit されず入力欄に溜まる事象の保険。
   // submitInject 後に arm し、 transcript に user フレーム (= submit 成立) が
@@ -409,7 +420,8 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   const initialPrompt = planInitialPrompt({
     env: process.env,
     provider,
-    sessionDir: injector?.sessionDir ?? null,
+    // claude が確認なしで読めるのは、 追加フォルダにできるときだけ。
+    sessionDir: sessionStore?.addSessionDir ? injector?.sessionDir ?? null : null,
     userArgs: args,
   });
   if (initialPrompt.kind === "argument") {
@@ -716,9 +728,9 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   // 分岐しないよう、wrap 側で一度だけ決定して hook command と tail の両方へ渡す。
   const activeReposStateDir = resolveActiveReposDir(env);
 
-  // Spawn-arg injection. claude には session plugin (skill) と設定ファイル (セッション用
-  // フォルダの Read 許可 + Concordia があれば Lictor の hook) を渡す
-  // (claude-session-launch.ts)。 他の provider は --plugin-dir / --settings を持たない。
+  // Spawn-arg injection. claude にはセッション用フォルダ (skill) を --add-dir で、
+  // Concordia があれば Lictor の hook 設定を --settings で渡す
+  // (claude-session-launch.ts)。 他の provider はどちらも持たない。
   // provider.spawnArgs は user args の前に必ず差す (local: ["cli","local-agent"] で
   // lictor 自身を REPL として再起動)。claude/codex/gemini は spawnArgs 無し。
   const baseArgs = provider.spawnArgs ? [...provider.spawnArgs, ...args] : [...args];
@@ -727,7 +739,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   if (injector && provider.name === "claude") {
     const launch = prepareClaudeSessionLaunch({
       sessionDir: injector.sessionDir,
-      pluginDir: injector.pluginDir,
+      addSessionDir: sessionStore?.addSessionDir === true,
       userArgs: baseArgs,
       // cwd から上位を辿って .claude/hooks/harness-guard.mjs を見つけたら PreToolUse(Bash)
       // に注入する (HARNESS §4 の地雷を着手前に止める)。無ければ従来どおり。

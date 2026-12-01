@@ -9,7 +9,7 @@
     { "pathPattern": "(^|/)src/implementation-bind\\.ts$" },
     { "pathPattern": "(^|/)tests/implementation-(bind|tools)\\.test\\.ts$" },
     {
-      "pathPattern": "(^|/)src/(?:active-repos|chat-input|claude-json|claude-session-launch|cli|client|concordia|concordia-types|exit-deadline|graceful-exit|meta|provider-runtime-metadata|repo-origin|runtime-model-effort|session-archive|session-channel|session-dir|session-end-skill|session-event-relay|session-id-hook|session-shutdown|session-state-authority|session-state-skill|sidecar|spawn-context|submit-watchdog|task-relay|version|vestigium|workspace-trust-seed|wrap)\\.ts$"
+      "pathPattern": "(^|/)src/(?:active-repos|chat-input|claude-json|claude-session-launch|cli|client|concordia|concordia-types|exit-deadline|graceful-exit|meta|provider-runtime-metadata|repo-origin|runtime-model-effort|session-archive|session-channel|session-dir|session-store|session-end-skill|session-event-relay|session-id-hook|session-shutdown|session-state-authority|session-state-skill|sidecar|spawn-context|submit-watchdog|task-relay|version|vestigium|workspace-trust-seed|wrap)\\.ts$"
     },
     {
       "pathPattern": "(^|/)src/contracts/(?:chat-input\\.contract|contract-runtime)\\.ts$"
@@ -43,5 +43,5 @@
     "SPEC-SESSION-DIR-LOCATION",
     "spec/tasks/2026-11-12-chat-text-file.md"
   ],
-  "rationale": "Session coordination owns task declaration and provider launch settings. Persistent workspace trust is limited to registered Cc-launched sessions with a Concordia enrollment, regardless of whether their unattended terminal reports stdin as a TTY; launches without an enrollment retain provider confirmation UI for their cwd. The per-session folder lives outside ~/.claude and is never passed with --add-dir, so no trust confirmation appears and no trust record is written for it. The executable boundary must refuse stale root build artifacts, while optional observability remains outside the control dependency chain."
+  "rationale": "Session coordination owns task declaration and provider launch settings. Persistent workspace trust is limited to registered Cc-launched sessions with a Concordia enrollment, regardless of whether their unattended terminal reports stdin as a TTY; launches without an enrollment retain provider confirmation UI for their cwd. The per-session folder lives under the Ars workspace, never under the user home; it is passed with --add-dir only when the workspace root is already trusted, and Lictor writes no trust record for it. The executable boundary must refuse stale root build artifacts, while optional observability remains outside the control dependency chain."
 }

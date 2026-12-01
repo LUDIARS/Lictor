@@ -1,11 +1,10 @@
-import { SESSION_STATE_SKILL } from "./live-skills.js";
 import type { RepoStat } from "./stat.js";
 import { renderSkillMd, type SkillInjector } from "./skill-injector.js";
 
 /**
  * `lictor-session-state` — short, frequently-overwritten skill containing
- * the current git snapshot. Lives under the per-session skill dir; claude
- * re-reads the content file each time the skill is invoked.
+ * the current git snapshot. Lives under the per-session skill dir; live-
+ * reloaded by claude's file watcher.
  *
  * Intentionally tiny (under 1 KiB) — this is loaded into every turn, so we
  * don't want to balloon context with a verbose dump.
@@ -30,10 +29,10 @@ export function writeSessionStateSkill(injector: SkillInjector, stat: RepoStat |
 
   try {
     injector.writeSkill(
-      SESSION_STATE_SKILL.name,
+      "lictor-session-state",
       renderSkillMd({
-        name: SESSION_STATE_SKILL.name,
-        description: SESSION_STATE_SKILL.description,
+        name: "lictor-session-state",
+        description: "Live git snapshot for the current Lictor-wrapped session (auto-refreshed)",
         body: lines.join("\n"),
       }),
     );

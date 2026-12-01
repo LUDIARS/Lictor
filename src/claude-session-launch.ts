@@ -1,34 +1,51 @@
 /**
  * Lictor のセッション用フォルダを claude に使わせる起動引数と設定ファイル.
  *
- * `--add-dir` は使わない。 追加フォルダには workspace trust の確認が出て、 セッション用
- * フォルダは毎回新しいので起動のたびに止まる。 skill は `--plugin-dir` で渡し、
- * セッション用フォルダを読む許可は `--settings` の permission rule で与える。
+ * claude は未 trust の追加フォルダに確認画面を出し、 既定は終了する。 `--add-dir` は
+ * 人間が trust 済みのワークスペース配下にあるときだけ渡す。 Lictor は trust を書き込まない。
  *
  * @implements SPEC-SESSION-DIR-LOCATION (spec/feature/session-dir-location.md)
  */
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type ClaudeJsonFs,
+  comparableProjectKey,
+  defaultClaudeJsonFs,
+  loadClaudeJson,
+  normalizeProjectKey,
+  resolveClaudeJsonPath,
+} from "./claude-json.js";
 import type { LictorHookSettings } from "./harness-hook.js";
 
 export const SESSION_SETTINGS_FILENAME = "lictor-hook-settings.json";
 
 /**
- * フォルダ配下の Read を許可する claude の permission rule。 絶対パスは `//` で始め、
- * Windows のドライブは `/c/...` の形にする。
+ * claude の設定で、 ワークスペースルート自体が trust 済みか (読むだけ)。
+ * 設定が無い・壊れている場合は false。
  */
-export function claudeReadRule(dir: string): string {
-  const posix = dir
-    .replace(/\\/g, "/")
-    .replace(/^([A-Za-z]):/, (_match, drive: string) => `/${drive.toLowerCase()}`)
-    .replace(/\/+$/, "");
-  return `Read(//${posix.replace(/^\/+/, "")}/**)`;
+export function isWorkspaceTrusted(
+  workspaceRoot: string,
+  claudeJsonPath: string = resolveClaudeJsonPath(),
+  fsApi: ClaudeJsonFs = defaultClaudeJsonFs,
+): boolean {
+  try {
+    const doc = loadClaudeJson(claudeJsonPath, fsApi);
+    if (!doc) return false;
+    const wanted = comparableProjectKey(normalizeProjectKey(workspaceRoot));
+    return Object.entries(doc.projects).some(([key, entry]) =>
+      comparableProjectKey(key.replace(/\\/g, "/")) === wanted
+      && entry?.hasTrustDialogAccepted === true);
+  } catch {
+    return false;
+  }
 }
 
 export interface ClaudeSessionLaunchInput {
   sessionDir: string;
-  pluginDir: string;
+  /** セッション用フォルダを claude の追加フォルダにするか (trust 済みのときだけ true)。 */
+  addSessionDir: boolean;
   /** ユーザ / 呼び出し元が渡した provider 引数。 */
   userArgs: readonly string[];
   /** Lictor の hook 設定。 Concordia が無い起動では null。 */
@@ -44,18 +61,14 @@ export interface ClaudeSessionLaunch {
 }
 
 export function prepareClaudeSessionLaunch(input: ClaudeSessionLaunchInput): ClaudeSessionLaunch {
-  const args = ["--plugin-dir", input.pluginDir, ...input.userArgs];
-  // hook が要らない起動では、 呼び出し元の --settings を上書きしない。
-  const userSettings = input.userArgs.some((a) => a === "--settings" || a.startsWith("--settings="));
-  if (!input.hooks && userSettings) return { args, hooksWired: false, settingsError: null };
+  const args = input.addSessionDir
+    ? ["--add-dir", input.sessionDir, ...input.userArgs]
+    : [...input.userArgs];
+  if (!input.hooks) return { args, hooksWired: false, settingsError: null };
   try {
-    const settings = {
-      ...(input.hooks?.() ?? {}),
-      permissions: { allow: [claudeReadRule(input.sessionDir)] },
-    };
     const path = join(input.sessionDir, SESSION_SETTINGS_FILENAME);
-    writeFileSync(path, JSON.stringify(settings, null, 2), "utf8");
-    return { args: [...args, "--settings", path], hooksWired: input.hooks !== null, settingsError: null };
+    writeFileSync(path, JSON.stringify(input.hooks(), null, 2), "utf8");
+    return { args: [...args, "--settings", path], hooksWired: true, settingsError: null };
   } catch (error) {
     return { args, hooksWired: false, settingsError: (error as Error).message };
   }

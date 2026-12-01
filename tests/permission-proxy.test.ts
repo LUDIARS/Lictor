@@ -14,7 +14,7 @@ async function withSidecar<T>(
 ): Promise<T> {
   const meta = gatherBaseMeta();
   const tmpRoot = mkdtempSync(join(tmpdir(), "lictor-perm-test-"));
-  const injector = new SkillInjector("session-perm", tmpRoot);
+  const injector = new SkillInjector("session-perm", "claude-add-dir", { sessionsRoot: tmpRoot });
   const ctx: SidecarContext = {
     meta,
     titleState: { manualOverride: null },

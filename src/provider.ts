@@ -20,15 +20,15 @@ import augurContract_58ff5617 from './contracts/grok-transcript-session.contract
 /**
  * How lictor delivers SKILL.md files to the wrapped CLI.
  *
- *  - `claude-plugin-dir`: write to `<sessionDir>/plugin/skills/<name>/SKILL.md`
- *    and pass `--plugin-dir <sessionDir>/plugin` to claude.
+ *  - `claude-add-dir`: write to `<sessionDir>/.claude/skills/<name>/SKILL.md`
+ *    and pass `--add-dir <sessionDir>` to claude so it picks them up at scan.
  *    Session-scoped; cleanup removes the whole sessionDir.
  *
  *  - `none`: Lictor does not write skills for the provider. This is used for
  *    Codex because its user-scope `.agents/skills` directory is shared by all
  *    sessions and cannot provide per-session isolation.
  */
-export type SkillStrategy = "claude-plugin-dir" | "none";
+export type SkillStrategy = "claude-add-dir" | "none";
 
 export interface ProviderConfig {
   /** Identifier used in CLI: `lictor <name> [args...]`. */
@@ -556,7 +556,7 @@ export const PROVIDERS: Record<string, ProviderConfig> = {
   claude: {
     name: "claude",
     binary: "claude",
-    skillStrategy: "claude-plugin-dir",
+    skillStrategy: "claude-add-dir",
     supportsSkills: true,
     concordiaProvider: "claude-code",
     displayName: "Claude Code",

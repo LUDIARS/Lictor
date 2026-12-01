@@ -50,7 +50,7 @@ async function withSidecar<T>(
   fn: (port: number) => Promise<T>,
 ): Promise<T> {
   const tmpRoot = mkdtempSync(join(tmpdir(), "lictor-implementation-tools-"));
-  const injector = new SkillInjector("session-implementation-tools", tmpRoot);
+  const injector = new SkillInjector("session-implementation-tools", "claude-add-dir", { sessionsRoot: tmpRoot });
   const ctx: SidecarContext = {
     meta: gatherBaseMeta(),
     titleState: { manualOverride: null },

@@ -2,73 +2,76 @@
 
 ## 目的
 
-claude へ渡すセッション用フォルダを `~/.claude` の下に作らず、起動時の workspace trust 確認
-(「Adding a new directory … Is this a directory you created or one you trust?」、既定は終了) を
-出さない。
+claude へ渡すセッション用フォルダを Ars ワークスペース直下に作り、ユーザーフォルダには作らない。
+起動時の workspace trust 確認 (「Adding a new directory … Is this a directory you created or one
+you trust?」、既定は終了) を出さない。
 
 実装: [`../../src/session-dir.ts`](../../src/session-dir.ts)、
+[`../../src/session-store.ts`](../../src/session-store.ts)、
 [`../../src/claude-session-launch.ts`](../../src/claude-session-launch.ts)、
-[`../../src/skill-injector.ts`](../../src/skill-injector.ts)、
-[`../../src/live-skills.ts`](../../src/live-skills.ts)。
+[`../../src/skill-injector.ts`](../../src/skill-injector.ts)。
 
 ## SPEC-SESSION-DIR-LOCATION
 
 ### 置き場所
 
-- セッション用フォルダは `~/.lictor/sessions/<sessionId>`。`~/.claude` の下には作らない。
-- skill (session plugin)、設定ファイル、依頼文の複製、ask マーカーの system prompt は全てこの下。
-- 終了処理でフォルダごと消す。
+- セッション用フォルダは `<workspace>/.lictor/sessions/<sessionId>`。
+- skill、hook 設定、依頼文の複製、ask マーカーの system prompt は全てこの下。終了処理でフォルダごと消す。
+- `<workspace>/.lictor/.gitignore` を `*` にして、ワークスペースの git 追跡から外す。ワークスペースの
+  `.gitignore` は変えない。
+- ユーザーフォルダ (homedir 配下。`~/.claude` と `~/.lictor` を含む) には作らない。
 
-```
-~/.lictor/sessions/<id>/
-  plugin/
-    .claude-plugin/plugin.json      name = "lictor"
-    skills/<name>/SKILL.md          claude が起動時に読む
-    skills/<name>/current.md        現在の内容
-  lictor-hook-settings.json
-  ask-marker-system-prompt.txt
-  initial-prompt.md
-```
+### ワークスペースルートの解決
+
+1. env `LUDIARS_ROOT`、`CONCORDIA_WORKSPACE_ROOT`、`EXCUBITOR_ARS_ROOT`、`ARS_ROOT` の順で、
+   最初に値があるもの。
+2. どれも無ければ、cwd の祖先で `.claude/hooks/harness-guard.mjs` を持つフォルダ。
+
+解決結果が絶対パスの実在フォルダで、homedir の外 (link の実体も) でなければ使わない。
+最初に見つかった値が使えないときに次の候補や別の場所へは切り替えない。
 
 ### claude の起動引数
 
-- `--add-dir` にセッション用フォルダを渡さない。設定の `additionalDirectories` にも入れない。
-- `--plugin-dir <sessionDir>/plugin` で skill を渡す。skill 名は `lictor:<name>` になる。
-- `--settings <sessionDir>/lictor-hook-settings.json` に
-  `permissions.allow = ["Read(//<sessionDir>/**)"]` を入れる (Windows は `//c/...`)。Concordia が
-  ある起動では hook も同じファイルに入れる。Concordia が無く、呼び出し元が `--settings` を
-  渡している起動では、このファイルを渡さない (その場合セッション用ファイルの Read は claude の
-  確認になる)。
-- `~/.claude.json` にセッション用フォルダの trust を書かない。
+- ワークスペースルート自体が claude の設定 (`CLAUDE_CONFIG_DIR` があればその下の `.claude.json`)
+  で `hasTrustDialogAccepted: true` のときだけ、`--add-dir <sessionDir>` を渡す。
+- Lictor は trust を書き込まない。判定はフォルダを作る時点で行う。Cc spawn の cwd trust 登録
+  (`workspace-trust-seed.md`) より前なので、その起動で初めて trust される場合は skill が無効になる。
+- Concordia がある起動では、`<sessionDir>/lictor-hook-settings.json` を `--settings` で渡す。
 
-### skill の内容更新
+### 使えないときの動作
 
-claude は plugin の SKILL.md を起動時に読んで保持し、`--plugin-dir` のフォルダは監視しない。
+起動は続け、session event `lictor.session_dir.unavailable` (`reason`, `provider`。path は載せない) を
+best-effort で送る。
 
-- `SKILL.md` には name、description、`current.md` を毎回 Read する指示だけを書く。
-- 内容は `current.md` に書く。途中の書き換えは次の呼び出しから反映される。
-- 起動後に初めて作る skill と、起動後の description の変更は claude に反映されない。内容が後から
-  届く `lictor-pending-tasks` / `lictor-conflicts` / `lictor-current-task` /
-  `lictor-session-state` は、Concordia がある起動では spawn 前に空の状態で作り、description を
-  固定する。
+| reason | セッション用フォルダ | claude への影響 |
+|---|---|---|
+| `workspace-root-unresolved` / `-not-absolute` / `-missing` / `-in-user-home` | 作らない | skill、Lictor の hook (権限中継、transcript の束縛)、ask マーカー、依頼文の引数渡しが無効 |
+| `session-dir-create-failed` | 作れない | 同上 |
+| `workspace-untrusted` | 作る | `--add-dir` を渡さないので skill が無効。依頼文は打鍵経路。hook と ask マーカーは有効 |
+
+## 渡し方の選択理由
+
+`--add-dir` を使う (`--plugin-dir` は使わない)。
+
+- claude 2.1.333 は追加フォルダが trust 済み checkout の中にあれば確認を出さない。
+- 追加フォルダの skill は作業フォルダの内側でも読み込まれ、`.claude/skills` の変更は監視される。
+- `--plugin-dir` は skill 名が `lictor:<name>` になり、本文と description が起動時の内容で固定され、
+  後から追加した skill が見えない。
 
 ## claude の挙動の根拠と未確認
 
-2.1.333 の実行ファイルに含まれるコードを読んで確認した (起動はしていない)。
+2.1.333 の実行ファイルに含まれるコードを読んで確認した (起動はしていない)。この拠点の設定で
+ワークスペースルートが trust 済みであることは確認した。
 
-- 追加フォルダの trust 確認は `--add-dir` の値に対して出る。
-- 追加フォルダが trust 済みでなければ確認を出す (親フォルダの trust や元の cwd で免れる場合がある)。
-- skill の監視対象は user / project の skill・command・agent と追加フォルダ。
-- plugin skill の本文は読込時の内容を使う。
-
-未確認 (実 claude の起動が必要): `--plugin-dir` の skill が読み込まれること、確認画面が出ない
-こと、Read の permission rule が一致して依頼文を確認なしで読めること。
+未確認 (実 claude の起動が必要): 確認画面が出ないこと、skill が読み込まれること。
 
 ## テスト
 
-`tests/session-dir-location.test.ts` は、claude の起動引数とセッション用ファイルを作る関数を
-一時ホームで実行し、次を固定する。
+`tests/session-dir-location.test.ts` は、一時ワークスペースと一時ホームで、起動引数とセッション用
+ファイルを作る関数を実行し、次を固定する。
 
-- `~/.claude` の下に何も作らないこと
-- 起動引数に `--add-dir` が無く、設定にも追加フォルダが無いこと
-- `src/` が `--add-dir` 引数と `.claude/lictor` の path を組み立てていないこと
+- 作成先がワークスペース配下で、homedir 配下に何も作らないこと
+- 未 trust のワークスペースでは `--add-dir` を渡さず、設定を書き換えないこと
+- 解決できない / homedir 配下のワークスペースでは、フォルダを作らず理由を返すこと
+- `src/` がホームから path を作らず、`--add-dir` を trust 確認の外で組み立てないこと。
+  `tests/` が置き場所を指定せずに `SkillInjector` を作らないこと

@@ -15,7 +15,7 @@ test("newTaskState is empty", () => {
 
 test("relayTask: branch change updates state + skill", async () => {
   const root = mkdtempSync(join(tmpdir(), "lictor-task-"));
-  const injector = new SkillInjector("s", "claude-plugin-dir", { homeRoot: root });
+  const injector = new SkillInjector("s", "claude-add-dir", { sessionsRoot: root });
   const next = await relayTask({
     client: null,
     sessionId: null,
@@ -28,7 +28,7 @@ test("relayTask: branch change updates state + skill", async () => {
   assert.equal(next.desc, null);
   assert.notEqual(next.updatedAt, null);
 
-  const md = readFileSync(join(injector.skillsDir, "lictor-current-task", "current.md"), "utf8");
+  const md = readFileSync(join(injector.skillsDir, "lictor-current-task", "SKILL.md"), "utf8");
   assert.match(md, /branch: `feat\/x`/);
   assert.match(md, /none set/);
 
@@ -38,7 +38,7 @@ test("relayTask: branch change updates state + skill", async () => {
 
 test("relayTask: desc-only update keeps branch", async () => {
   const root = mkdtempSync(join(tmpdir(), "lictor-task-"));
-  const injector = new SkillInjector("s", "claude-plugin-dir", { homeRoot: root });
+  const injector = new SkillInjector("s", "claude-add-dir", { sessionsRoot: root });
   const s1 = await relayTask({
     client: null,
     sessionId: null,
@@ -64,7 +64,7 @@ test("relayTask: desc-only update keeps branch", async () => {
 
 test("relayTask: no-change returns same state", async () => {
   const root = mkdtempSync(join(tmpdir(), "lictor-task-"));
-  const injector = new SkillInjector("s", "claude-plugin-dir", { homeRoot: root });
+  const injector = new SkillInjector("s", "claude-add-dir", { sessionsRoot: root });
   const initial = { branch: "feat/x", desc: "fix bug", updatedAt: "2026-01-01T00:00:00Z" };
   const same = await relayTask({
     client: null,
@@ -80,9 +80,9 @@ test("relayTask: no-change returns same state", async () => {
 
 test("seedTaskProtocolSkill writes a usable instruction skill", () => {
   const root = mkdtempSync(join(tmpdir(), "lictor-task-"));
-  const injector = new SkillInjector("s", "claude-plugin-dir", { homeRoot: root });
+  const injector = new SkillInjector("s", "claude-add-dir", { sessionsRoot: root });
   seedTaskProtocolSkill(injector);
-  const md = readFileSync(join(injector.skillsDir, "lictor-task-protocol", "current.md"), "utf8");
+  const md = readFileSync(join(injector.skillsDir, "lictor-task-protocol", "SKILL.md"), "utf8");
   assert.match(md, /^---\nname: lictor-task-protocol\n/);
   assert.match(md, /lictor cli implement begin/);
   assert.match(md, /lictor cli implement service/);

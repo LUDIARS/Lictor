@@ -17,14 +17,25 @@ Lictor は起動のたびに `~/.claude/lictor/sessions/<id>` を作って `--ad
 
 ## Resolution
 
-置き場所を `~/.lictor/sessions/<id>` に移し、`--add-dir` をやめて `--plugin-dir` と `--settings` の
-Read 許可で渡す。trust を書き込むコードは削除した
+置き場所を Ars ワークスペース直下の `.lictor/sessions/<id>` に移した。`--add-dir` はワークスペースが
+trust 済みのときだけ渡し、trust を書き込むコードは削除した
 ([仕様](../../feature/session-dir-location.md))。
+
+途中で `~/.lictor/sessions` と `--plugin-dir` の版 (PR #4424) がマージされたが、ユーザーフォルダに
+作らないという指示に反するため build せず、続きの変更で置き換えた。
+
+## 併せて見つかった原因
+
+`tests/rename.test.ts`、`permission-proxy.test.ts`、`implementation-tools.test.ts`、`local-server.mjs` は
+`SkillInjector` の第 2 引数に一時フォルダを渡していた。その引数は skill 戦略なので、テストを実行する
+たびに実際のユーザーフォルダへセッション用フォルダが作られていた。置き場所の指定を必須にし、
+テストの走査で固定した。
 
 ## Open questions
 
-- 実 claude の起動で確認していない (skill の読込、確認画面が出ないこと、Read 許可の一致)。
+- 実 claude の起動で確認していない (確認画面が出ないこと、skill の読込)。
 - 旧置き場所に残ったフォルダと、過去に書いた `~/.claude.json` の登録は自動では消さない。
+- ワークスペースがホーム配下の拠点では、セッション用フォルダ (skill と Lictor の hook) が無効になる。
 
 ## Regression guard
 

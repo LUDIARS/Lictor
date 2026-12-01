@@ -23,7 +23,7 @@ import { join } from "node:path";
 
 const meta = gatherBaseMeta();
 const tmpRoot = mkdtempSync(join(tmpdir(), "lictor-localserver-"));
-const injector = new SkillInjector("session-localserver", tmpRoot);
+const injector = new SkillInjector("session-localserver", "claude-add-dir", { sessionsRoot: tmpRoot });
 
 const ptyLog = [];
 const ctx = {
