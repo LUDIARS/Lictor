@@ -9,10 +9,10 @@
     { "pathPattern": "(^|/)src/implementation-bind\\.ts$" },
     { "pathPattern": "(^|/)tests/implementation-(bind|tools)\\.test\\.ts$" },
     {
-      "pathPattern": "(^|/)src/(?:active-repos|chat-input|claude-json|cli|client|concordia|concordia-types|exit-deadline|graceful-exit|meta|provider-runtime-metadata|repo-origin|runtime-model-effort|session-archive|session-channel|session-dir-key|session-dir-trust|session-end-skill|session-event-relay|session-id-hook|session-shutdown|session-state-authority|session-state-skill|sidecar|spawn-context|submit-watchdog|task-relay|version|vestigium|workspace-trust-seed|wrap)\\.ts$"
+      "pathPattern": "(^|/)src/(?:active-repos|chat-input|claude-json|claude-session-launch|cli|client|concordia|concordia-types|exit-deadline|graceful-exit|meta|provider-runtime-metadata|repo-origin|runtime-model-effort|session-archive|session-channel|session-dir|session-end-skill|session-event-relay|session-id-hook|session-shutdown|session-state-authority|session-state-skill|sidecar|spawn-context|submit-watchdog|task-relay|version|vestigium|workspace-trust-seed|wrap)\\.ts$"
     },
     {
-      "pathPattern": "(^|/)src/contracts/(?:chat-input\\.contract|contract-runtime|session-dir-release\\.contract|session-dir-trust\\.contract)\\.ts$"
+      "pathPattern": "(^|/)src/contracts/(?:chat-input\\.contract|contract-runtime)\\.ts$"
     },
     {
       "pathPattern": "(^|/)(bin/lictor|scripts/ensure-root-build)\\.mjs$"
@@ -29,18 +29,19 @@
     "runtime-model-effort-control",
     "root-build-freshness",
     "enrolled-detached-workspace-trust",
-    "session-dir-trust-lifecycle"
+    "session-dir-location"
   ],
   "specRefs": [
     "spec/feature/session-collaboration.md",
     "spec/feature/implementation-bind.md",
+    "spec/feature/session-dir-location.md",
     "タスク宣言プロトコル",
     "セットアップ — 観測 (Vestigium) は best-effort",
     "SPEC-RUNTIME-MODEL-EFFORT",
     "SETUP-ROOT-BUILD-FRESHNESS",
     "SPEC-WORKSPACE-TRUST-SEED",
-    "SPEC-SESSION-DIR-TRUST",
+    "SPEC-SESSION-DIR-LOCATION",
     "spec/tasks/2026-11-12-chat-text-file.md"
   ],
-  "rationale": "Session coordination owns task declaration and provider launch settings. Persistent workspace trust is limited to registered Cc-launched sessions with a Concordia enrollment, regardless of whether their unattended terminal reports stdin as a TTY; launches without an enrollment retain provider confirmation UI for their cwd. The Lictor-owned per-session --add-dir folder is trusted for every Claude launch and its trust record is released with the folder, so records never accumulate. The executable boundary must refuse stale root build artifacts, while optional observability remains outside the control dependency chain."
+  "rationale": "Session coordination owns task declaration and provider launch settings. Persistent workspace trust is limited to registered Cc-launched sessions with a Concordia enrollment, regardless of whether their unattended terminal reports stdin as a TTY; launches without an enrollment retain provider confirmation UI for their cwd. The per-session folder lives outside ~/.claude and is never passed with --add-dir, so no trust confirmation appears and no trust record is written for it. The executable boundary must refuse stale root build artifacts, while optional observability remains outside the control dependency chain."
 }

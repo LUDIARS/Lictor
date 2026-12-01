@@ -17,6 +17,8 @@ CI（`.github/workflows/ci.yml`）で build / typecheck / unit / smoke-sidecar �
 - **サニタイズ（trust boundary）**: `osc.test.ts`（C0 除去・長さ cap・多バイト保持）、
   `rename.test.ts` / `slash-keys.test.ts`（先頭 `/` 除去・slash チェイン防止）。
 - **provider 判定**: `provider.test.ts`（claude vs codex）。
+- **セッション用フォルダ**: `session-dir-location.test.ts`（`~/.claude` の下に作らない・
+  `--add-dir` を渡さないことの回帰テストと、`src/` の走査）。
 - **skill 注入**: `skill-injector.test.ts`（name 正規表現・32 KiB cap・write/delete）、
   `memory-loader.test.ts`（repo 関連メモリのスコアリング）。
 - **Concordia 連携**: `concordia.test.ts`（登録）、`event-reactor.test.ts`、

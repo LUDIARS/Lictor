@@ -26,7 +26,7 @@
 ### 受け渡し
 
 - 検査に通った本文を Lictor セッションディレクトリ
-  (`~/.claude/lictor/sessions/<id>/`、`--add-dir` 済み) の `initial-prompt.md` へ書く。
+  (`~/.lictor/sessions/<id>/`、セッション設定で Read を許可) の `initial-prompt.md` へ書く。
   受け取るファイルの置き場所は問わない (呼び出し元は起動前に session id を知れない)。
   引数に載る path は常にセッションディレクトリ配下になる。
 - provider の起動引数の末尾に次を足す。本文は引数に載せない。

@@ -2,8 +2,13 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SkillStrategy } from "./provider.js";
+import { lictorSessionsRoot } from "./session-dir.js";
 
-const CLAUDE_SESSION_ROOT_PARTS = [".claude", "lictor", "sessions"];
+/** claude が skill 名の前に付ける plugin 名 (`lictor:<skill>`)。 */
+const PLUGIN_NAME = "lictor";
+
+/** skill の現在の内容を置くファイル名 (SKILL.md と同じフォルダ)。 */
+export const LIVE_CONTENT_FILENAME = "current.md";
 
 /** Per-skill content cap (32 KiB). Skills are loaded into every turn. */
 export const MAX_SKILL_BYTES = 32 * 1024;
@@ -22,29 +27,43 @@ export interface SkillInjectorOptions {
 }
 
 /**
- * Writes SKILL.md files into the session-scoped location Claude scans:
+ * Writes session-scoped skills as a Claude plugin that wrap.ts passes with
+ * `--plugin-dir`:
  *
- *   - `claude-add-dir`: `<homeRoot>/.claude/lictor/sessions/<sessionId>/.claude/skills/<name>/SKILL.md`
- *     (wrap.ts passes `--add-dir <sessionDir>` to claude).
- *   - `none`: instantiation throws — caller should branch on
- *     `provider.supportsSkills` before constructing.
+ *   `<homeRoot>/.lictor/sessions/<sessionId>/plugin/skills/<name>/`
+ *     - `SKILL.md`   : name / description と、 現在の内容を読み直す指示
+ *     - `current.md` : 現在の内容
+ *
+ * claude は plugin の SKILL.md 本文を起動時に読んで保持するため、 途中で書き換える
+ * 内容は `current.md` に置く。
+ *
+ * `none` strategy: instantiation throws — caller should branch on
+ * `provider.supportsSkills` before constructing.
+ *
+ * @implements SPEC-SESSION-DIR-LOCATION (spec/feature/session-dir-location.md)
  */
 export class SkillInjector {
-  /** `<homeRoot>/.claude/lictor/sessions` — parent of every Lictor session dir. */
-  readonly sessionsRoot: string;
   readonly sessionDir: string;
+  /** `--plugin-dir` に渡すフォルダ。 */
+  readonly pluginDir: string;
   readonly skillsDir: string;
   readonly strategy: SkillStrategy;
-  constructor(sessionId: string, strategy: SkillStrategy = "claude-add-dir", opts: SkillInjectorOptions = {}) {
+  constructor(sessionId: string, strategy: SkillStrategy = "claude-plugin-dir", opts: SkillInjectorOptions = {}) {
     if (strategy === "none") {
       throw new Error("SkillInjector should not be constructed when provider.supportsSkills is false");
     }
     this.strategy = strategy;
-    const home = opts.homeRoot ?? homedir();
-    this.sessionsRoot = join(home, ...CLAUDE_SESSION_ROOT_PARTS);
-    this.sessionDir = join(this.sessionsRoot, sessionId);
-    this.skillsDir = join(this.sessionDir, ".claude", "skills");
+    this.sessionDir = join(lictorSessionsRoot(opts.homeRoot ?? homedir()), sessionId);
+    this.pluginDir = join(this.sessionDir, "plugin");
+    this.skillsDir = join(this.pluginDir, "skills");
     mkdirSync(this.skillsDir, { recursive: true });
+    const manifestDir = join(this.pluginDir, ".claude-plugin");
+    mkdirSync(manifestDir, { recursive: true });
+    writeFileSync(
+      join(manifestDir, "plugin.json"),
+      JSON.stringify({ name: PLUGIN_NAME, description: "Lictor session-scoped skills" }, null, 2),
+      "utf8",
+    );
   }
 
   writeSkill(rawName: string, content: string): void {
@@ -55,7 +74,10 @@ export class SkillInjector {
     }
     const dir = join(this.skillsDir, name);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "SKILL.md"), content, "utf8");
+    const contentPath = join(dir, LIVE_CONTENT_FILENAME);
+    // 本体を先に書き、 SKILL.md が存在しないファイルを指す瞬間を作らない。
+    writeFileSync(contentPath, content, "utf8");
+    writeFileSync(join(dir, "SKILL.md"), renderSkillPointer(name, content, contentPath), "utf8");
   }
 
   deleteSkill(rawName: string): boolean {
@@ -102,4 +124,25 @@ export function renderSkillMd(opts: {
 }): string {
   const safeDesc = opts.description.replace(/\r?\n/g, " ").trim();
   return `---\nname: ${opts.name}\ndescription: ${safeDesc}\n---\n\n${opts.body.trim()}\n`;
+}
+
+/** 本文の frontmatter にある 1 行の description。 無ければ null。 */
+function frontmatterDescription(content: string): string | null {
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content)?.[1];
+  return /^description:[ \t]*(\S.*?)[ \t]*$/m.exec(frontmatter ?? "")?.[1] ?? null;
+}
+
+/** claude が起動時に読む SKILL.md。 内容は呼ばれるたびに読み直させる。 */
+function renderSkillPointer(name: string, content: string, contentPath: string): string {
+  return renderSkillMd({
+    name,
+    description: frontmatterDescription(content) ?? `Lictor session skill ${name}`,
+    body: [
+      "このスキルの現在の内容は次のファイルにある。呼ばれるたびに Read で読み直し、その内容に従う。",
+      "",
+      contentPath.replace(/\\/g, "/"),
+      "",
+      "ファイルが無ければ、このスキルには今は内容が無い。",
+    ].join("\n"),
+  });
 }

@@ -1,8 +1,7 @@
 import type { ConcordiaClient } from "./concordia.js";
 import type { ConcordiaConflictsResponse } from "./concordia-types.js";
+import { CONFLICTS_SKILL } from "./live-skills.js";
 import { renderSkillMd, type SkillInjector } from "./skill-injector.js";
-
-const SKILL_NAME = "lictor-conflicts";
 
 export interface ConflictState {
   /** Number of other sessions touching the same repo/branch. */
@@ -39,10 +38,10 @@ export async function refreshConflictState(
     // Clear skill (write empty sentinel rather than delete — keeps watcher state stable).
     try {
       injector.writeSkill(
-        SKILL_NAME,
+        CONFLICTS_SKILL.name,
         renderSkillMd({
-          name: SKILL_NAME,
-          description: "Active conflicts on (repo, branch) — currently none",
+          name: CONFLICTS_SKILL.name,
+          description: CONFLICTS_SKILL.description,
           body: "_No other sessions touching this repo / branch._",
         }),
       );
@@ -55,10 +54,10 @@ export async function refreshConflictState(
   const body = renderConflictsBody(conflicts, opts.repo, opts.branch ?? null);
   try {
     injector.writeSkill(
-      SKILL_NAME,
+      CONFLICTS_SKILL.name,
       renderSkillMd({
-        name: SKILL_NAME,
-        description: `${conflicts.length} other session(s) currently on the same repo/branch — proceed with care`,
+        name: CONFLICTS_SKILL.name,
+        description: CONFLICTS_SKILL.description,
         body,
       }),
     );

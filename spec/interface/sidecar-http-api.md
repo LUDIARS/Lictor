@@ -26,7 +26,7 @@
 | POST | `/v1/event` | `{kind, payload?, ts?}` | Concordia `/v1/sessions/:id/event` へ中継 |
 | GET | `/v1/conflicts` | `?repo=&branch=` | Concordia `/v1/monitor/conflicts` へ中継（自身を除外） |
 | GET | `/v1/skill` | — | 注入済 skill 名一覧 + claude が走査する dir |
-| POST | `/v1/skill` | `{name, content}` | SKILL.md を書込/上書（claude が live-reload） |
+| POST | `/v1/skill` | `{name, content}` | skill の内容を書込/上書（既存の名前は次の呼び出しで反映） |
 | DELETE | `/v1/skill/<name>` | — | 注入 skill を削除 |
 | GET | `/v1/lictor/task` | — | 現在タスク状態 `{branch, desc, updatedAt}` |
 | POST | `/v1/lictor/task` | `{branch?, desc?}` | Concordia session を PATCH + event 発火 + `lictor-current-task` skill 更新 |

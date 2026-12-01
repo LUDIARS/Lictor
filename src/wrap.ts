@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { writeFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import * as pty from "node-pty";
 import { buildAnswerSequence, sanitizeKeySeq, startSidecar, type SidecarContext, type TitleState } from "./sidecar.js";
 import { gatherBaseMeta, type Meta } from "./meta.js";
 import { resetTitle } from "./osc.js";
 import { createUserActivitySignal } from "./user-activity.js";
 import { seedWorkspaceTrust, shouldSeedWorkspaceTrust } from "./workspace-trust-seed.js";
-import { releaseSessionDirTrust, seedSessionDirTrust } from "./session-dir-trust.js";
+import { prepareClaudeSessionLaunch } from "./claude-session-launch.js";
+import { seedLiveSkills } from "./live-skills.js";
 import { concordiaSpawnSessionMetadata } from "./spawn-context.js";
 import { ConcordiaClient, loadConcordiaConfig } from "./concordia.js";
 import { openSessionChannel, type SessionChannel } from "./session-channel.js";
@@ -273,14 +274,16 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
 
   const titleState: TitleState = { manualOverride: null };
 
-  // Claude skill injection writes to a session-scoped directory passed via
-  // --add-dir. Providers with the "none" strategy, including Codex, never
+  // Claude skill injection writes to a session-scoped plugin passed via
+  // --plugin-dir. Providers with the "none" strategy, including Codex, never
   // construct an injector.
   const sessionIdForSkills = (concordia?.id ?? `lictor-${randomUUID()}`).replace(/[^a-zA-Z0-9-]/g, "-");
   const injector = provider.supportsSkills
     ? new SkillInjector(sessionIdForSkills, provider.skillStrategy)
     : null;
   if (injector) {
+    // 起動後に初めて作る skill は claude に見えないので、 内容が後から届くものも先に作る。
+    if (concordia) seedLiveSkills(injector);
     seedSkills(injector, meta);
     seedTaskProtocolSkill(injector);
   }
@@ -650,7 +653,6 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   pollTimer?.unref?.();
   if (concordia) pollLiveState(ctx).catch(() => {});
 
-  let sessionDirTrustSeeded = false;
   let agyLaunch: AgyLaunch | null = null;
   let sharedCleanupDone = false;
   const cleanupShared = async (): Promise<void> => {
@@ -667,15 +669,6 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     resetTitle();
     injector?.cleanup();
     agyLaunch?.dispose();
-    if (sessionDirTrustSeeded && injector) {
-      // セッション用フォルダの片付けに合わせて ~/.claude.json の登録も外す (増え続けない)。
-      // 失敗しても次回起動時の掃除 (実フォルダが無い登録の削除) で回収される。
-      try {
-        releaseSessionDirTrust({ sessionDir: injector.sessionDir, sessionsRoot: injector.sessionsRoot });
-      } catch {
-        // best-effort。パスを含み得る例外詳細は出さない。
-      }
-    }
   };
 
   // spawn する実バイナリ。 binaryEnvVar (例: gemma4-12 の LICTOR_FAMULUS_BIN) が
@@ -723,39 +716,35 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   // 分岐しないよう、wrap 側で一度だけ決定して hook command と tail の両方へ渡す。
   const activeReposStateDir = resolveActiveReposDir(env);
 
-  // Spawn-arg injection. Two pieces compose here:
-  //   1. --add-dir <sessionDir> for the claude-add-dir strategy (Codex
-  //      auto-walks ~/.agents/skills/ so the flag is omitted there).
-  //   2. --settings <path> wiring claude's PreToolUse to our permission-hook
-  //      bridge. Only applies when Concordia is up AND we have an injector
-  //      (i.e. a real session dir to write the settings file into). For
-  //      Codex we skip — claude's --settings flag is not portable.
+  // Spawn-arg injection. claude には session plugin (skill) と設定ファイル (セッション用
+  // フォルダの Read 許可 + Concordia があれば Lictor の hook) を渡す
+  // (claude-session-launch.ts)。 他の provider は --plugin-dir / --settings を持たない。
   // provider.spawnArgs は user args の前に必ず差す (local: ["cli","local-agent"] で
   // lictor 自身を REPL として再起動)。claude/codex/gemini は spawnArgs 無し。
   const baseArgs = provider.spawnArgs ? [...provider.spawnArgs, ...args] : [...args];
-  let providerArgs =
-    provider.skillStrategy === "claude-add-dir" && injector
-      ? ["--add-dir", injector.sessionDir, ...baseArgs]
-      : baseArgs;
-
-  let extraSettingsPath: string | null = null;
-  if (concordia && injector && provider.name === "claude") {
-    try {
-      extraSettingsPath = writePermissionHookSettings(
-        injector.sessionDir,
-        meta.cwd,
-        activeReposStateDir,
-      );
-    } catch (err) {
-      process.stderr.write(
-        `lictor: permission-hook settings write failed: ${(err as Error).message}\n`,
-      );
+  let providerArgs = baseArgs;
+  let hooksWired = false;
+  if (injector && provider.name === "claude") {
+    const launch = prepareClaudeSessionLaunch({
+      sessionDir: injector.sessionDir,
+      pluginDir: injector.pluginDir,
+      userArgs: baseArgs,
+      // cwd から上位を辿って .claude/hooks/harness-guard.mjs を見つけたら PreToolUse(Bash)
+      // に注入する (HARNESS §4 の地雷を着手前に止める)。無ければ従来どおり。
+      hooks: concordia
+        ? () => buildLictorHookSettings(
+          resolveHarnessGuard(meta.cwd), activeReposStateDir, currentLictorCommand())
+        : null,
+    });
+    providerArgs = launch.args;
+    hooksWired = launch.hooksWired;
+    if (launch.settingsError) {
+      process.stderr.write(`lictor: session settings write failed: ${launch.settingsError}\n`);
     }
   }
-  if (extraSettingsPath) providerArgs.push("--settings", extraSettingsPath);
   // claude は SessionStart hook が今回の起動で transcript state を書いたことを
   // 起動完了の印にする (hook を配線できなかった起動では最初の出力 + settle だけで判定)。
-  if (extraSettingsPath && concordia) {
+  if (hooksWired && concordia) {
     const bootStatePath = claudeTranscriptStatePath(activeReposStateDir, concordia.id);
     const bootSinceMs = Date.now();
     startupBootCheck = () => sessionStartObservedSince(bootStatePath, bootSinceMs);
@@ -929,19 +918,6 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     process.stderr.write(
       `lictor: Codex thread bound via app-server (${expectedCodexThreadId}); starting interactive resume\n`,
     );
-  }
-
-  // --add-dir で渡すセッション用フォルダは毎回新しく、claude が起動のたびに trust picker を
-  // 出す。Lictor 自身が作った sessions 直下のフォルダに限り、人間の端末起動も含めて起動前に
-  // trust 済みとして登録する (cwd の trust と eligibility は下の別処理のまま変えない)。
-  if (provider.name === "claude" && provider.skillStrategy === "claude-add-dir" && injector) {
-    try {
-      const seeded = seedSessionDirTrust({ sessionDir: injector.sessionDir, sessionsRoot: injector.sessionsRoot });
-      sessionDirTrustSeeded = seeded !== null;
-    } catch {
-      // fs error message はホームディレクトリ等を含み得る。詳細を端末ログへ漏らさない。
-      process.stderr.write("lictor: session dir trust pre-seed failed\n");
-    }
   }
 
   // Detached Cc spawn (人間が picker に答えられない) は、claude の初回 picker
@@ -1394,32 +1370,6 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   if (process.platform !== "win32") {
     process.on("SIGHUP", forward("SIGHUP"));
   }
-}
-
-/**
- * Write a per-session settings.json that maps PreToolUse to our
- * permission-hook bridge. Passed to claude via `--settings <path>` so it
- * stacks on top of user/project settings rather than replacing them. The
- * file lives in the same sessionDir as the injected skills, so cleanup
- * (injector.cleanup() removing sessionDir) takes care of it on exit.
- *
- * The command points at the `lictor` binary on PATH plus our cli
- * subcommand. Matcher is a regex covering the tools we care to gate
- * (Bash/Edit/Write — write paths) plus MCP tools whose name starts with
- * `mcp__`. Read-only tools (Read/Glob/Grep) are intentionally NOT gated
- * — they would explode the modal count and add no value.
- */
-function writePermissionHookSettings(
-  sessionDir: string,
-  cwd: string,
-  sessionStateDir: string,
-): string {
-  const path = `${sessionDir}/lictor-hook-settings.json`;
-  // cwd から上位を辿って .claude/hooks/harness-guard.mjs を見つけたら PreToolUse(Bash)
-  // に注入する (HARNESS §4 の地雷を着手前に止める)。無ければ従来どおり 2 フックのみ。
-  const settings = buildLictorHookSettings(resolveHarnessGuard(cwd), sessionStateDir, currentLictorCommand());
-  writeFileSync(path, JSON.stringify(settings, null, 2), "utf8");
-  return path;
 }
 
 function currentSize(): { cols: number; rows: number } {

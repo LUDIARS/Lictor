@@ -5,7 +5,6 @@
     "src/task-set-args.ts",
     "src/task-set-repo.ts",
     "src/session-identity-env.ts",
-    "src/session-dir-trust.ts",
     "src/pending-tasks.ts",
     "src/agy-binding.ts",
     "src/agy-steps.ts",

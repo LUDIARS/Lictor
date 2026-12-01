@@ -1,7 +1,6 @@
 import type { ConcordiaClient } from "./concordia.js";
+import { CURRENT_TASK_SKILL } from "./live-skills.js";
 import { renderSkillMd, type SkillInjector } from "./skill-injector.js";
-
-const SKILL_NAME = "lictor-current-task";
 
 export interface TaskState {
   branch: string | null;
@@ -65,12 +64,10 @@ export async function relayTask(opts: {
   if (opts.injector) {
     try {
       opts.injector.writeSkill(
-        SKILL_NAME,
+        CURRENT_TASK_SKILL.name,
         renderSkillMd({
-          name: SKILL_NAME,
-          description: `Current task claimed by this Lictor-wrapped session${
-            branch ? ` (branch ${branch})` : ""
-          }`,
+          name: CURRENT_TASK_SKILL.name,
+          description: CURRENT_TASK_SKILL.description,
           body: renderBody(next, opts.source),
         }),
       );

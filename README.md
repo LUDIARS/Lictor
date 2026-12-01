@@ -27,7 +27,7 @@ LUDIARS short code: **Li**. Default loopback port: ephemeral (registered in
 
 | Provider              | Command               | Skill injection | Slash/keys/answer | Concordia |
 |----------------------|-----------------------|-----------------|--------------------|-----------|
-| Claude Code          | `lictor claude [args]`| ✅ (`--add-dir`) | ✅                  | ✅         |
+| Claude Code          | `lictor claude [args]`| ✅ (`--plugin-dir`) | ✅                  | ✅         |
 | OpenAI Codex CLI     | `lictor codex [args]` | ❌ (no SKILL.md disco) | ✅                  | ✅         |
 | Antigravity CLI (agy) | `lictor agy [args]`  | ❌ (no SKILL.md disco) | ✅ (inject 単発書き、TUI 実挙動は未検証) | ✅ (`antigravity-cli`) |
 | Local LLM (Ollama)   | `lictor gemma4-12`    | ❌ (built-in agent)   | ✅                  | ✅         |
@@ -182,7 +182,7 @@ Concordia の PR 一覧で受付を照合してください。
 | POST   | `/v1/event`                | `{kind, payload?, ts?}`                | Proxy to Concordia /v1/sessions/:id/event |
 | GET    | `/v1/conflicts`            | `?repo=<path>&branch=<name>`           | Proxy to Concordia /v1/monitor/conflicts (excludes self) |
 | GET    | `/v1/skill`                | —                                      | List injected skill names + the dir claude scans |
-| POST   | `/v1/skill`                | `{name, content}`                      | Write/overwrite a SKILL.md (live-reloaded by claude) |
+| POST   | `/v1/skill`                | `{name, content}`                      | Write/overwrite a session skill (existing names are re-read on the next invocation) |
 | DELETE | `/v1/skill/<name>`         | —                                      | Remove an injected skill |
 | GET    | `/v1/lictor/task`          | —                                      | Current task state `{branch, desc, updatedAt}` |
 | POST   | `/v1/lictor/task`          | `{branch?, desc?}`                     | PATCH Concordia session + emit event + refresh `lictor-current-task` skill |
@@ -229,7 +229,7 @@ stripped first).
 | `CONCORDIA_SPAWN_CWD_MODE`   | (unset)     | `provided` when the caller selected a project cwd, otherwise `omitted`. Accepted only together with `CONCORDIA_SPAWN_ID`. |
 | `LICTOR_DISABLE_CONCORDIA`   | (unset)     | Set to `1` to skip Concordia registration entirely (v0.0 behavior) |
 | `LICTOR_PIN_TRANSCRIPT`      | (unset)     | Set to `1` to pin the session-id (`--session-id`) and export `LICTOR_TRANSCRIPT_FILE` to the child even when Concordia is disabled. For headless workers that need to read their own transcript |
-| `LICTOR_INITIAL_PROMPT_FILE` | (unset) | Absolute path of a UTF-8 file (max 64 KiB) holding the first request. Lictor copies it into the session dir and, for claude, appends `-- "次のファイルを読み、その依頼に従ってください: <copy>"` to the launch args instead of typing the text; a matching first inject is then dropped. Other providers or a failed check launch as before and post `lictor.initial_prompt.fallback`. Not inherited by the child. See DESIGN "Initial prompt as a launch argument" |
+| `LICTOR_INITIAL_PROMPT_FILE` | (unset) | Absolute path of a UTF-8 file (max 64 KiB) holding the first request. Lictor copies it into the session dir (`~/.lictor/sessions/<id>/`) and, for claude, appends `-- "次のファイルを読み、その依頼に従ってください: <copy>"` to the launch args instead of typing the text; a matching first inject is then dropped. Other providers or a failed check launch as before and post `lictor.initial_prompt.fallback`. Not inherited by the child. See DESIGN "Initial prompt as a launch argument" |
 | `CONCORDIA_DELEGATION_PROMPT_FILE` | (unset) | Set by Concordia `/v1/delegation/invoke` to a rendered prompt file. Lictor reads it and pastes+submits it into the wrapped CLI once the TUI is up (delegation auto-inject) |
 | `LICTOR_DELEGATION_INJECT_DELAY_MS` | `2500` | Delay after first pty output before the delegation prompt is injected (lets the TUI finish drawing) |
 | `LICTOR_DEBUG`               | (unset)     | Set to `1` to print degradation reasons (e.g. Vestigium failed to load) as a single stderr line. Only the provider wrappers and `cli local-agent` load Vestigium, so short-lived `lictor cli ...` prints nothing either way. Off by default so hook paths stay clean |
@@ -291,10 +291,13 @@ conflicts return 503).
 
 ## Skill injection (v0.2)
 
-On startup Lictor creates a per-session directory
-`~/.claude/lictor/sessions/<id>/.claude/skills/`, seeds it with the skills
-listed below, and prepends `--add-dir <sessionDir>` to the spawned
-`claude` so the directory is scanned at boot.
+On startup Lictor creates a per-session directory `~/.lictor/sessions/<id>/`
+(never under `~/.claude`), writes a session plugin with the skills listed below
+to `plugin/`, and launches `claude` with `--plugin-dir <sessionDir>/plugin` and
+a `--settings` file that allows reading the session directory. It does not use
+`--add-dir`, so claude shows no "Adding a new directory" trust prompt. Skills
+appear as `lictor:<name>`. See
+[the spec](spec/feature/session-dir-location.md).
 
 | Skill name                | Source                                                    |
 |--------------------------|-----------------------------------------------------------|
@@ -305,10 +308,9 @@ On exit the whole session dir is removed — no clutter in `~/.claude/skills/`.
 
 ### Mid-session updates
 
-`POST /v1/skill { name, content }` overwrites an existing SKILL.md, which
-claude's file watcher reloads live. Adding a **brand-new** skill name
-mid-session writes the file but claude needs a restart to discover it;
-the v0.2 docs note this. CLI shortcut:
+`POST /v1/skill { name, content }` rewrites a skill's content file, which claude
+reads on the next invocation. A **brand-new** skill name or a changed
+description is not visible until claude restarts. CLI shortcut:
 
 ```sh
 lictor cli skill list
@@ -400,7 +402,7 @@ reacting to Concordia state and relaying changes back automatically:
 - v0.4.1 — `session.inject` reactor handles remote instructions from Concordia (Web UI / other sessions / scripts → ptyWriter as user input).
 - v0.4 — Bidirectional Concordia loop (WS reactor + 60s poll for tasks/conflicts/branch + session-state skill + end report) + generalized slash/keys/answer pty injection.
 - v0.3 — pty-wrapped claude (node-pty) + `/v1/rename` keystroke injection + `lictor cli rename`.
-- v0.2 — Skill injection (persona + repo-relevant memories) via `--add-dir`.
+- v0.2 — Skill injection (persona + repo-relevant memories) into a per-session directory.
 - v0.1 — Concordia integration + auto title + stat cron + chat/event/conflicts proxies.
 - v0.0 — title set/reset, meta GET, health.
 

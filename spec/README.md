@@ -31,6 +31,7 @@ spec/
 | [session-event-hold.md](feature/session-event-hold.md) | 登録直後の配送イベント保持と、捨てた inject の通知 |
 | [pr-submit-diagnostic.md](feature/pr-submit-diagnostic.md) | PR 提出の結果不明時の読み取り照合 |
 | [skill-injection.md](feature/skill-injection.md) | per-session SKILL.md 注入 + repo 関連メモリ供給 |
+| [session-dir-location.md](feature/session-dir-location.md) | セッション用フォルダの置き場所と、trust 確認を出さない渡し方 |
 | [transcript-relay.md](feature/transcript-relay.md) | ラップ中 CLI の transcript 読み取り・転送 |
 | [permission-proxy.md](feature/permission-proxy.md) | PreToolUse 許可判断の Concordia 中継 |
 | [delegation-inject.md](feature/delegation-inject.md) | 委託 prompt の自動貼付・送信 |

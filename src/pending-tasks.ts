@@ -1,19 +1,19 @@
 import type { ConcordiaClient } from "./concordia.js";
 import type { PendingTask } from "./concordia-types.js";
+import { PENDING_TASKS_SKILL } from "./live-skills.js";
 import { PENDING_STAT_INSTRUCTIONS_PATH, type PendingStatInstructions } from "./pending-stat-instructions.js";
 import { renderSkillMd, type SkillInjector } from "./skill-injector.js";
 import { contract } from './contracts/contract-runtime.js'; /* augur-inject:import:d07b339b */
 import augurContract_f340f33e from './contracts/pending-task-payload.contract.js'; /* augur-inject:contract-predicate:94405d8b */
 
-const SKILL_NAME = "lictor-pending-tasks";
 const PAYLOAD_PREVIEW_LENGTH = 200;
 
 /**
  * Poll Concordia for pending tasks queued by other sessions, project them
- * into the `lictor-pending-tasks` skill. Always (re)writes the file so
- * claude's file watcher always sees up-to-date content; an empty list is
- * rendered with a "no pending tasks" sentinel so the skill doesn't flicker
- * in and out of existence.
+ * into the `lictor-pending-tasks` skill. Always (re)writes the content so
+ * the next invocation reads the current list; an empty list is rendered with
+ * a "no pending tasks" sentinel so the skill doesn't flicker in and out of
+ * existence.
  */
 export async function refreshPendingTasksSkill(
   client: Pick<ConcordiaClient, "pendingTasks">,
@@ -32,10 +32,10 @@ export async function refreshPendingTasksSkill(
   const body = renderTasksBody(tasks, instructions);
   try {
     injector.writeSkill(
-      SKILL_NAME,
+      PENDING_TASKS_SKILL.name,
       renderSkillMd({
-        name: SKILL_NAME,
-        description: `Pending tasks queued for this session (${tasks.length} open)`,
+        name: PENDING_TASKS_SKILL.name,
+        description: PENDING_TASKS_SKILL.description,
         body,
       }),
     );
