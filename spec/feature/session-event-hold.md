@@ -27,6 +27,10 @@ Lictor が reactor を組めるのは sidecar と skill の準備後なので、
 - 配送イベントの上限は 50 件、保持期限は 120 秒。
 - TUI の準備前に届いた `question.answered` のうち、picker / ask マーカー以外の質問への回答は、
   inject と同じ起動直後の保留に載せ、準備後に本文として送る。
+- Claude の MCP 承認画面またはフォルダ信頼画面を検出したら、SessionStart が確認済みでも
+  通常入力欄の表示まで保留する。準備完了後の待機中に検出した場合も配送を取り消して待ち直す。
+  直近出力から確認画面の文言が消えた後も保留する。`LICTOR_STARTUP_INJECT_NOTIFY_MS` は
+  `lictor.inject.held_startup` を 1 回送るためのしきい値で、配送の期限にはしない。
 
 ### 通知
 
@@ -59,3 +63,6 @@ Lictor が reactor を組めるのは sidecar と skill の準備後なので、
 - 接続が成立する前、または切断から再接続までの間に流れたイベントは受け取れない。Concordia が
   再送しないため、Lictor 側では復元も通知もできない。
 - 内容が空になった inject (sanitize 後) は従来どおり stderr のログだけ。
+
+この挙動と調査記録は Actio `actio:6e94e978-883b-4ebb-9dba-3f76da5493d7` および
+[対応記録](../tasks/2026-12-03-startup-dialog-inject-hold.md) を参照。

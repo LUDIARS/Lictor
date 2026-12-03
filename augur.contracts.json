@@ -156,6 +156,15 @@
       "module": "src/contracts/grok-turn-frames.contract.ts",
       "mode": "observe",
       "sample": 1
+    },
+    {
+      "id": "C-20",
+      "criterion": "C-20 resolveStartupDialog(plain, previous): Claude の承認画面は通常入力欄の後続表示まで保留し、検出文言が出力末尾から消えても保持する",
+      "symbol": "resolveStartupDialog",
+      "file": "src/startup-inject-gate.ts",
+      "module": "src/contracts/startup-dialog.contract.ts",
+      "mode": "observe",
+      "sample": 1
     }
   ]
 }

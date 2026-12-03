@@ -12,11 +12,14 @@
  *   - 最初の pty 出力を見た (TUI プロセスが描画を始めた)
  *   - かつ isBooted() が true (claude は SessionStart hook が今回の起動で書いた
  *     transcript state ファイル。 それ以外の provider は常に true)
+ *   - 確認画面を検出した場合は、 その後に通常入力欄が描画された
  * 長く保留が続いたら onLongHold で 1 回だけ知らせる (起動時の確認画面で止まって
  * いる可能性。 確認画面は人間の判断対象なので自動では答えない)。
  */
 
 import { statSync } from "node:fs";
+import { contract } from './contracts/contract-runtime.js'; /* augur-inject:import:b44dfb97 */
+import augurContract_57e8bf0e from './contracts/startup-dialog.contract.js'; /* augur-inject:contract-predicate:6e47b73d */
 
 /** 保留できる inject の上限。 超えた分は古いものから捨てて知らせる。 */
 const MAX_HELD = 20;
@@ -74,18 +77,36 @@ export function plainTerminalText(output: string): string {
 }
 
 /**
- * 起動時に入力を吸う確認画面が出ているかを文言で判定する。 出ていればその種別名、
- * 無ければ null。 通知の手掛かりにだけ使い、 自動で回答はしない。
+ * 起動時の確認画面の状態を直近の出力から更新する。 出力末尾の切り詰めで確認画面の
+ * 文言が消えても、 通常入力欄の表示を確認するまでは保留を解かない。
  */
-export function detectStartupDialog(providerName: string, output: string): string | null {
+export function detectStartupDialog(
+  providerName: string,
+  output: string,
+  previous: string | null = null,
+): string | null {
   if (providerName !== "claude") return null;
-  const plain = plainTerminalText(output);
-  if (plain.includes("New MCP server found in")) return "mcp-server-approval";
-  if (plain.includes("Quick safety check:") && plain.includes("Yes, I trust this folder")) {
-    return "workspace-trust";
-  }
-  return null;
+  return resolveStartupDialog(plainTerminalText(output), previous);
 }
+
+/** @implements SPEC-SESSION-EVENT-HOLD */
+export function resolveStartupDialog(plain: string, previous: string | null): string | null {
+  const mcp = plain.lastIndexOf("New MCP server found in");
+  const trustOption = plain.lastIndexOf("Yes, I trust this folder");
+  const trust = trustOption >= 0 && plain.lastIndexOf("Quick safety check:", trustOption) >= 0
+    ? trustOption
+    : -1;
+  const composer = Math.max(
+    plain.lastIndexOf("? for shortcuts"),
+    plain.lastIndexOf("(shift+tab to cycle)"),
+  );
+  if (composer > Math.max(mcp, trust)) return null;
+  if (mcp > trust) return "mcp-server-approval";
+  if (trust >= 0) return "workspace-trust";
+  return previous;
+}
+// @ts-expect-error augur-inject
+resolveStartupDialog = contract(resolveStartupDialog, { ...augurContract_57e8bf0e, contractId: 'C-20', mode: 'observe', sample: 1, where: 'src/startup-inject-gate.ts:91', rule: 'contract-wrap', id: '57e8bf0e' }); /* augur-inject:contract-wrap:57e8bf0e */
 
 /**
  * claude の起動判定: SessionStart hook (`lictor cli session-id-hook`) が今回の起動で
@@ -127,6 +148,7 @@ export function createStartupInjectGate(opts: StartupInjectGateOptions): Startup
   let firstHeldAt: number | null = null;
   let longHoldReported = false;
   let outputTail = "";
+  let startupDialog: string | null = null;
   let pollTimer: NodeJS.Timeout | null = null;
   let settleTimer: NodeJS.Timeout | null = null;
 
@@ -172,7 +194,7 @@ export function createStartupInjectGate(opts: StartupInjectGateOptions): Startup
       const info = {
         held: held.length,
         waitedMs: now() - firstHeldAt,
-        dialog: detectStartupDialog(opts.providerName, outputTail),
+        dialog: startupDialog,
       };
       opts.log?.(
         `startup inject gate: ${info.held} inject(s) held ${info.waitedMs}ms; TUI not ready`
@@ -184,13 +206,14 @@ export function createStartupInjectGate(opts: StartupInjectGateOptions): Startup
         /* 通知は best-effort。 */
       }
     }
+    if (startupDialog !== null || !sawOutput) return;
     let booted = false;
     try {
       booted = opts.isBooted();
     } catch {
       booted = false;
     }
-    if (!sawOutput || !booted) return;
+    if (!booted) return;
     settleTimer = setTimeout(flush, Math.max(0, opts.settleMs));
     settleTimer.unref?.();
   };
@@ -221,7 +244,13 @@ export function createStartupInjectGate(opts: StartupInjectGateOptions): Startup
     noteOutput: (data) => {
       if (open || stopped) return;
       sawOutput = true;
+      if (opts.providerName !== "claude") return;
       outputTail = (outputTail + data).slice(-OUTPUT_TAIL_CHARS);
+      startupDialog = detectStartupDialog(opts.providerName, outputTail, startupDialog);
+      if (startupDialog !== null && settleTimer) {
+        clearTimeout(settleTimer);
+        settleTimer = null;
+      }
     },
     isOpen: () => open,
     stop: () => {

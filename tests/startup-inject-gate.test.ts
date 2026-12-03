@@ -97,6 +97,51 @@ test("startup-inject-gate: long hold is reported once with the detected startup 
   gate.stop();
 });
 
+test("startup-inject-gate: a Claude dialog cancels settling and stays held past the notice", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const holds: unknown[] = [];
+  const { gate, delivered } = makeGate({
+    longHoldMs: 30_000,
+    pollMs: 100,
+    onLongHold: (info) => holds.push(info),
+  });
+  gate.submit("first", "auto:repo-agent-brief");
+  gate.noteOutput("? for shortcuts\r\n");
+  advance(t, 100); // A ready hook and the first output start settling.
+  gate.noteOutput("\x1b[1mNew MCP server");
+  gate.noteOutput(" found in\x1b[0m this project: excubitor");
+  gate.noteOutput(" ".repeat(40_000)); // The dialog text scrolls out of the buffer.
+  advance(t, 30_000);
+  assert.equal(gate.isOpen(), false);
+  assert.deepEqual(delivered, []);
+  assert.equal(holds.length, 1);
+  assert.equal((holds[0] as { dialog: string }).dialog, "mcp-server-approval");
+
+  gate.submit("second", "human");
+  gate.noteOutput("\x1b[2J");
+  advance(t, 1000);
+  assert.deepEqual(delivered, [], "clear-screen alone is not proof of readiness");
+  gate.noteOutput("\x1b[2m? for shortcuts\x1b[0m");
+  advance(t, 199);
+  assert.deepEqual(delivered, [], "the gate waits for a fresh settle interval");
+  advance(t, 1);
+  assert.deepEqual(delivered, [["first", "auto:repo-agent-brief"], ["second", "human"]]);
+  assert.equal(holds.length, 1);
+  gate.stop();
+});
+
+test("startup-inject-gate: shutdown reports a held inject while the dialog is still open", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const drops: unknown[] = [];
+  const { gate, delivered } = makeGate({ onDrop: (info) => drops.push(info) });
+  gate.noteOutput("New MCP server found in this project: excubitor");
+  gate.submit("brief", "auto:repo-agent-brief");
+  advance(t, 500);
+  gate.stop();
+  assert.deepEqual(delivered, []);
+  assert.deepEqual(drops, [{ reason: "session_ending", source: "auto:repo-agent-brief", chars: 5 }]);
+});
+
 test("startup-inject-gate: hold queue is bounded (oldest dropped)", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const { gate, delivered } = makeGate();
@@ -130,6 +175,8 @@ test("detectStartupDialog: recognises claude startup dialogs only", () => {
   );
   assert.equal(detectStartupDialog("codex", "New MCP server found in this project"), null);
   assert.equal(detectStartupDialog("claude", "? for shortcuts"), null);
+  assert.equal(detectStartupDialog("claude", "New MCP server found in this project\r\n"
+    + "bypass permissions on (shift+tab to cycle)"), null);
 });
 
 test("sessionStartObservedSince: only counts a state file written by this launch", () => {
