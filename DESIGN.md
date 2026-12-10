@@ -534,6 +534,26 @@ and Concordia already merges env into its spawns.
 The caller's inject then delivers the request through the pty route. Reason
 codes are listed in `spec/feature/initial-prompt-launch-arg.md`.
 
+## Bridge attach (Remote Control sessions)
+
+Remote Control starts claude headless (`--print --sdk-url`, stream-json), so
+there is no TUI to wrap. `lictor attach` is a pty-less variant: the same
+sidecar, Concordia registration (`concordia-session.ts`) and live-state loop
+(`live-state.ts`) as `runWrapped`, minus everything that needs a terminal.
+
+- Started by the SessionStart hook `lictor cli attach-hook` (detached, stdout
+  discarded, stderr to `<workspace>/.lictor/attached/<sid>.log`).
+- Lifetime follows `CLAUDE_PID`; Lictor never kills claude (the cloud session
+  owns it). Concordia force-exit only detaches Lictor.
+- Port discovery: a record file keyed by the claude session id, because env
+  cannot be added to an already-running claude's tool children.
+- Inject delivery: injects go to an in-memory inbox; hooks drain it through
+  `POST /v1/attach/inbox/drain` and return it as `additionalContext`
+  (PostToolUse / UserPromptSubmit) or a Stop `block` reason. A fully idle
+  session receives it on the next turn. No new Concordia call is added.
+
+Spec: `spec/feature/bridge-session-attach.md`.
+
 ## Delegation prompt auto-inject
 
 When Concordia spawns a lictor-wrapped agent via `POST /v1/delegation/invoke`,

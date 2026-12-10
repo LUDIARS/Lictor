@@ -199,6 +199,7 @@ Concordia の PR 一覧で受付を照合してください。
 | POST   | `/v1/internal/permission-check` | `{tool_name, tool_input?, permission_mode?, guard_result?}` | PreToolUse hook bridge. Records the attempted call and returns `{deferred:true}` in **every** permission mode — it never emits a decision, so Claude Code stays authoritative and no card is posted here. PreToolUse runs before Claude evaluates its rules, so deciding here would gate calls settings.json already allows. |
 | POST   | `/v1/internal/notification` | `{message, cwd?, claude_session_id?}` | Notification hook bridge — the only reliable signal that Claude actually stopped for a human. Posts a permission card to Concordia only for permission-waiting messages (idle nudges are dropped), correlating with the most recent PreToolUse observation. Returns `{ok, kind, matched, posted, request_id}`. |
 | POST   | `/v1/internal/permission-response` | `{request_id, decision, reason?}` | Answer a permission request by injecting a fixed key sequence into the open TUI dialog (`{ok:true, via:"keystroke"}`). Cards expire 10 minutes after posting so a late answer cannot key an unrelated dialog. |
+| POST   | `/v1/attach/inbox/drain`   | —                                      | Bridge attach only: return and clear the queued Concordia injects `{items:[{text,source,received_at}], dropped}`. 404 when the sidecar wraps a pty. Called by `lictor cli attach-deliver`. |
 | POST   | `/v1/internal/force-exit`  | `{ "immediate"?: bool }`               | Terminate the wrapped AI process. Called by Concordia after session DELETE. **Default is graceful**: waits until the transcript has been idle (`LICTOR_SESSION_END_IDLE_KILL_MS`, default 5 min) so `session-end`'s log save isn't truncated mid-write, with a hard cap (`LICTOR_SESSION_END_MAX_WAIT_MS`, default 30 min). `{"immediate":true}` kills now (SIGTERM). 503 only if sidecar is not wrapping a pty (e.g. smoke harness). |
 
 All requests must originate from `127.0.0.1` / `::1`. The port is bound on
@@ -228,6 +229,8 @@ stripped first).
 | `CONCORDIA_SPAWN_ID`         | (unset)     | Unique id stamped by Concordia on an interactive spawn. Returned as session metadata so Concordia can target the mandatory initial project-identification inject. |
 | `CONCORDIA_SPAWN_CWD_MODE`   | (unset)     | `provided` when the caller selected a project cwd, otherwise `omitted`. Accepted only together with `CONCORDIA_SPAWN_ID`. |
 | `LICTOR_DISABLE_CONCORDIA`   | (unset)     | Set to `1` to skip Concordia registration entirely (v0.0 behavior) |
+| `LICTOR_ATTACH`              | (unset)     | `0` disables bridge attach; `1` attaches regardless of `CLAUDE_CODE_ENVIRONMENT_KIND` |
+| `LICTOR_ATTACH_KINDS`        | `bridge`    | Comma-separated `CLAUDE_CODE_ENVIRONMENT_KIND` values that `lictor cli attach-hook` attaches to |
 | `LICTOR_PIN_TRANSCRIPT`      | (unset)     | Set to `1` to pin the session-id (`--session-id`) and export `LICTOR_TRANSCRIPT_FILE` to the child even when Concordia is disabled. For headless workers that need to read their own transcript |
 | `LICTOR_INITIAL_PROMPT_FILE` | (unset) | Absolute path of a UTF-8 file (max 64 KiB) holding the first request. Lictor copies it into the session dir (`<workspace>/.lictor/sessions/<id>/`) and, for claude, appends `-- "次のファイルを読み、その依頼に従ってください: <copy>"` to the launch args instead of typing the text; a matching first inject is then dropped. Other providers or a failed check launch as before and post `lictor.initial_prompt.fallback`. Not inherited by the child. See DESIGN "Initial prompt as a launch argument" |
 | `CONCORDIA_DELEGATION_PROMPT_FILE` | (unset) | Set by Concordia `/v1/delegation/invoke` to a rendered prompt file. Lictor reads it and pastes+submits it into the wrapped CLI once the TUI is up (delegation auto-inject) |
@@ -258,6 +261,18 @@ session blocks HARNESS §4 landmines (`git reset --hard`, SQLite `cp`, `gh pr
 merge` from a worktree, `rm -rf …backup`) before they run. No env or config —
 it's automatic when the workspace ships the hook. Not found ⇒ the usual two
 hooks only. Claude-only (the `--settings` path is not portable to Codex/Gemini).
+
+### Remote Control sessions (bridge attach)
+
+Sessions that Remote Control (`claude rc`) starts on this PC run headless
+(`claude --print --sdk-url …`, `CLAUDE_CODE_ENVIRONMENT_KIND=bridge`) and never
+pass through `lictor claude`. Registering `lictor cli attach-hook` as a
+SessionStart hook starts a detached, pty-less `lictor attach` for those sessions:
+sidecar + Concordia registration + live-state loop, tied to the claude pid.
+`lictor cli` finds the sidecar from `CLAUDE_CODE_SESSION_ID` when `LICTOR_PORT`
+is absent, and `lictor cli attach-deliver <Event>` (PostToolUse /
+UserPromptSubmit / Stop) hands queued Concordia injects to the model. See
+[the spec](spec/feature/bridge-session-attach.md) for the hook settings and limits.
 
 ## Concordia integration
 

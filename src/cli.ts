@@ -24,6 +24,17 @@ Usage:
                                        Concordia。LICTOR_LOCAL_MODEL 等で設定可。
                                        旧名 \`lictor local\` もエイリアスで起動可。
 
+  lictor attach --claude-session-id <id> --claude-pid <pid> --cwd <path>
+               [--transcript <path>] [--kind <kind>]
+                                       Attach a headless sidecar + Concordia
+                                       session to an already-running Claude
+                                       Code session (Remote Control / bridge).
+                                       Normally started by \`lictor cli attach-hook\`.
+  lictor cli attach-hook               SessionStart hook: attach Lictor to a
+                                       bridge session (no-op elsewhere).
+  lictor cli attach-deliver <Event>    PostToolUse / UserPromptSubmit / Stop hook:
+                                       hand queued Concordia injects to the model.
+
   lictor cli title <text>              Set the host terminal title (manual override).
   lictor cli title-auto                Drop the manual override; resume auto title.
   lictor cli rename <text>             Inject \`/rename <text>\` into claude's TUI
@@ -166,6 +177,18 @@ async function main() {
       process.stdout.write(`${reportPermissionAudit(rest.slice(1))}\n`);
       return;
     }
+    // bridge attach の hook 2 種も LICTOR_PORT を要求せず、 失敗しても exit 0
+    // (SessionStart / PostToolUse / UserPromptSubmit / Stop を止めない)。
+    if (rest[0] === "attach-hook") {
+      const { runAttachHook } = await import("./attach/attach-hook.js");
+      await runAttachHook();
+      return;
+    }
+    if (rest[0] === "attach-deliver") {
+      const { runDeliverHook } = await import("./attach/deliver-hook.js");
+      await runDeliverHook(rest.slice(1));
+      return;
+    }
     // session-id-hook も同様に LICTOR_PORT を要求せず、 失敗しても起動を止めない
     // (SessionStart hook)。 現 claude session_id を state ファイルに記録する。
     if (rest[0] === "session-id-hook") {
@@ -184,6 +207,13 @@ async function main() {
     }
     const { runClient } = await import("./client.js");
     await runClient(rest);
+    return;
+  }
+
+  // bridge attach の常駐プロセス (attach-hook が detached で起こす)。 pty は持たない。
+  if (cmd === "attach") {
+    const { runAttached } = await import("./attach/run-attached.js");
+    await runAttached(rest);
     return;
   }
 

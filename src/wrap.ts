@@ -9,29 +9,17 @@ import { createUserActivitySignal } from "./user-activity.js";
 import { seedWorkspaceTrust, shouldSeedWorkspaceTrust } from "./workspace-trust-seed.js";
 import { prepareClaudeSessionLaunch } from "./claude-session-launch.js";
 import { openSessionStore, SESSION_DIR_UNAVAILABLE_KIND } from "./session-store.js";
-import { concordiaSpawnSessionMetadata } from "./spawn-context.js";
-import { ConcordiaClient, loadConcordiaConfig } from "./concordia.js";
-import { openSessionChannel, type SessionChannel } from "./session-channel.js";
 import {
   createInjectReporter, INJECT_DROPPED_KIND, injectDropPayload, logSafeSource, type InjectDrop,
 } from "./inject-report.js";
 import { gatherRepoStat } from "./stat.js";
-import { withRepoOrigin } from "./repo-origin.js";
 import { renderSkillMd, SkillInjector } from "./skill-injector.js";
-import { findRepoMemories, memoryDirForCwd, renderMemoryDigest, repoLeafFromCwd } from "./memory-loader.js";
 import { buildLictorHookSettings, resolveHarnessGuard } from "./harness-hook.js";
 import { currentLictorCommand } from "./lictor-command.js";
-import {
-  applyTitleWithMarks,
-  isNotifyStale,
-  newNotifyState,
-  reactToEvent,
-} from "./event-reactor.js";
-import { refreshConflictState } from "./conflict-watcher.js";
+import { newNotifyState, reactToEvent } from "./event-reactor.js";
 import { refreshPendingTasksSkill } from "./pending-tasks.js";
 import { PendingStatInstructions } from "./pending-stat-instructions.js";
-import { newTaskState, relayTask, seedTaskProtocolSkill } from "./task-relay.js";
-import { writeSessionStateSkill } from "./session-state-skill.js";
+import { newTaskState, seedTaskProtocolSkill } from "./task-relay.js";
 import {
   SESSION_END_SKILL_BODY,
   SESSION_END_SKILL_DESCRIPTION,
@@ -56,15 +44,11 @@ import {
   delegationInjectDelayMs,
   delegationInjectMaxAttempts,
   delegationInjectVerifyMs,
-  delegationSessionMetadata,
   loadDelegationPrompt,
   type DelegationInjector,
 } from "./delegation-inject.js";
 import {
-  activeReposPath,
   claudeTranscriptStatePath,
-  pickActiveRepo,
-  readActiveRepos,
   resolveActiveRepoRoots,
   resolveActiveReposDir,
 } from "./active-repos.js";
@@ -90,12 +74,22 @@ import {
 import type { TranscriptFrameSink } from "./transcript-sink.js";
 import { LICTOR_VERSION } from "./version.js";
 import {
-  providerRuntimeMetadata,
-  type ProviderRuntimeMetadata,
-} from "./provider-runtime-metadata.js";
+  pollDiscordChannels,
+  tryRegisterConcordia,
+  unregisterConcordiaSession,
+} from "./concordia-session.js";
+import {
+  applyAutoTitle,
+  pollLiveState,
+  POLL_INTERVAL_MS,
+  pushStat,
+  STAT_INTERVAL_MS,
+  syncSessionContextSkill,
+} from "./live-state.js";
 
-const STAT_INTERVAL_MS = 10 * 60 * 1000;
-const POLL_INTERVAL_MS = 60 * 1000;
+// 既存の import 先 (tests 等) を壊さないよう再公開する。
+export { applyAutoTitle };
+import { providerRuntimeMetadata } from "./provider-runtime-metadata.js";
 
 import { explicitCodexResumeThreadId } from "./codex-resume-binding.js";
 import {
@@ -211,9 +205,6 @@ function envInt(raw: string | undefined, fallback: number): number {
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
-
-/** 登録直後に WebSocket の接続成立を待つ上限 (ms)。 超えても起動は続ける。 */
-const SESSION_CHANNEL_OPEN_WAIT_MS = 1_000;
 
 /**
  * claude-desktop 由来の「子セッション」 マーカー env キー。
@@ -1423,175 +1414,6 @@ function signalNumberToName(signal: number): NodeJS.Signals {
   }
 }
 
-interface ConcordiaSlot {
-  client: ConcordiaClient;
-  id: string;
-  /** Spawn identity already registered with Concordia; never log this value. */
-  enrollment: string | null;
-  persona: Meta["persona"];
-  roleLabel: string | null;
-  /** Opened right after registration; wrap.ts attaches the reactor once ctx is built. */
-  channel: SessionChannel;
-}
-
-async function unregisterConcordiaSession(concordia: ConcordiaSlot | null): Promise<void> {
-  if (!concordia) return;
-  try {
-    const reply = await concordia.client.unregister(concordia.id);
-    if (!reply?.report) return;
-    const text = typeof reply.report === "string"
-      ? reply.report
-      : JSON.stringify(reply.report, null, 2);
-    process.stderr.write(`\nlictor: Concordia session report\n${text}\n`);
-  } catch {
-    // Concordia cleanup is best-effort; the wrapped process is already ending.
-  }
-}
-
-async function tryRegisterConcordia(
-  meta: Meta,
-  provider: ProviderConfig,
-  runtimeMetadata: ProviderRuntimeMetadata,
-): Promise<ConcordiaSlot | null> {
-  const cfg = loadConcordiaConfig();
-  if (!cfg.enabled) return null;
-  const client = new ConcordiaClient(cfg);
-  const id = `lictor-${randomUUID()}`;
-  try {
-    const stat0 = gatherRepoStat(meta.cwd);
-    const spawnMetadata = concordiaSpawnSessionMetadata(process.env);
-    const enrollment = spawnMetadata.concordia_spawn_id ?? null;
-    const registered = await client.register(withRepoOrigin({
-      id,
-      provider: provider.concordiaProvider,
-      repo_path: meta.cwd,
-      host: meta.hostname,
-      branch: stat0.branch ?? undefined,
-      metadata: {
-        lictor_pid: meta.lictor_pid,
-        parent_pid: meta.parent_pid,
-        wt_session: meta.wt_session,
-        start_iso: meta.start_iso,
-        platform: meta.platform,
-        wrapped_by: "lictor",
-        ...runtimeMetadata,
-        // delegation spawn 由来なら run 識別子を載せる。Concordia が run↔子セッションを
-        // 決定的に紐付け (child_session_id を焼く) → inject / 外注リスト紐付けが機能する。
-        ...delegationSessionMetadata(process.env),
-        // Cc からの interactive spawn なら一意 id + cwd 指定有無を返す。
-        // Concordia はこれを根拠に対象セッションだけへ project 特定 instruction を inject する。
-        ...spawnMetadata,
-      },
-    }));
-    const report = createInjectReporter(
-      () => ({ client, sessionId: registered.id }),
-      provider.name,
-    );
-    const channel = openSessionChannel(client, registered.id, enrollment, {
-      onDrop: (drop) => report(INJECT_DROPPED_KIND, injectDropPayload(drop)),
-      log: (m) => process.stderr.write(`lictor: ${m}\n`),
-    });
-    // Cc は登録の少し後に最初の inject を一度だけ流す。 後続の同期処理で接続が
-    // 遅れないよう、 成立を (上限付きで) 待ってから進む。
-    await channel.waitUntilOpen(SESSION_CHANNEL_OPEN_WAIT_MS);
-    return {
-      client,
-      id: registered.id,
-      enrollment,
-      persona: registered.persona,
-      roleLabel: registered.roleLabel,
-      channel,
-    };
-  } catch (err) {
-    process.stderr.write(
-      `lictor: Concordia registration failed (${(err as Error).message}); ` +
-        `continuing without coordinator integration.\n`,
-    );
-    return null;
-  }
-}
-
-/**
- * 自分の Discord channel ID 群を Concordia から取得して ctx.meta.discord に
- * 保持する (spec/discord-lictor-relay.md §3)。session channel の作成は
- * session.started event 経由で非同期なので、session_channel_id が埋まるまで
- * 指数バックオフでリトライする (上限 ~30s)。meta channel ID だけ先に取れた
- * 場合もその時点で保持し、chitchat/consultation 等の relay は即 deterministic
- * になる。best-effort — 失敗は無視 (Concordia 側の従来 routing に degrade)。
- */
-async function pollDiscordChannels(
-  ctx: SidecarContext,
-  client: ConcordiaClient,
-  sessionId: string,
-): Promise<void> {
-  let delay = 500;
-  for (let attempt = 0; attempt < 8; attempt++) {
-    try {
-      const channels = await client.discordChannels(sessionId);
-      ctx.meta.discord = channels;
-      if (channels.session_channel_id) return; // 揃ったら終了
-    } catch {
-      // Concordia 無効 / endpoint 未対応 (古い Concordia) — degrade して打ち切る
-      return;
-    }
-    await new Promise((r) => setTimeout(r, delay));
-    delay = Math.min(delay * 2, 5000);
-  }
-}
-
-export function applyAutoTitle(ctx: SidecarContext, stat: ReturnType<typeof gatherRepoStat>): void {
-  // 状態由来のタイトル更新は完全に best-effort。 ここで throw すると status loop
-  // だけでなく sidecar の refreshAutoTitle 等 非 status 呼び出し元にも波及するため、
-  // never-throw を保証する (タイトルが古くなる < 主処理を止めない)。
-  try {
-    // Drop stale notify marks before composing so old "[!]" doesn't linger
-    // past its TTL across stat refreshes.
-    if (isNotifyStale(ctx.notifyState)) {
-      ctx.notifyState.mark = null;
-      ctx.notifyState.expiresAt = null;
-    }
-    applyTitleWithMarks(
-      ctx.titleState,
-      {
-        persona: ctx.meta.persona,
-        roleLabel: ctx.roleLabel,
-        stat,
-        cwd: ctx.meta.cwd,
-      },
-      {
-        conflict: ctx.conflictState.titleMark,
-        notify: ctx.notifyState.mark,
-      },
-    );
-  } catch (err) {
-    process.stderr.write(`lictor: applyAutoTitle best-effort failed: ${(err as Error).message}\n`);
-  }
-}
-
-const SESSION_CONTEXT_SKILL_NAME = "lictor-session-context";
-
-function syncSessionContextSkill(injector: SkillInjector, cwd: string): void {
-  try {
-    const memDir = memoryDirForCwd(cwd);
-    const repoLeaf = repoLeafFromCwd(cwd);
-    const matches = findRepoMemories(memDir, repoLeaf, 3);
-    if (matches.length === 0) {
-      injector.deleteSkill(SESSION_CONTEXT_SKILL_NAME);
-      return;
-    }
-    injector.writeSkill(
-      SESSION_CONTEXT_SKILL_NAME,
-      renderSkillMd({
-        name: SESSION_CONTEXT_SKILL_NAME,
-        description: `Repo-relevant memory matches for ${repoLeaf} (lictor-scoped, this session only)`,
-        body: renderMemoryDigest(matches),
-      }),
-    );
-  } catch (err) {
-    process.stderr.write(`lictor: skill seed (memory) failed: ${(err as Error).message}\n`);
-  }
-}
-
 /**
  * Pre-spawn skill seeding. Writes:
  *   - lictor-persona   : Concordia's persona.skill_template (if assigned)
@@ -1640,136 +1462,4 @@ function seedSkills(injector: SkillInjector, meta: Meta): void {
   } catch (err) {
     process.stderr.write(`lictor: skill seed (session-end) failed: ${(err as Error).message}\n`);
   }
-}
-
-async function pushStat(ctx: SidecarContext): Promise<void> {
-  if (!ctx.concordia || !ctx.sessionId) return;
-  // 状態更新 (stat / 状態チャンネル) は best-effort。 セッション本体 (transcript
-  // relay / 質問 / 入力注入) とは独立で、 ここで何が起きても主処理に波及させない。
-  // 状態とセッションは「対応させる」 必要が無いので、 全 IO を 1 つの try/catch で
-  // 黙って握りつぶす (誤った状態が出るより、 主処理を止めない方を優先する)。
-  try {
-    // active-repo が判明していればそれを基準に stat を採取. 未判明 (Claude 未起動、
-    // hook 未発火、 transcript-tail 未 discover) なら wrap-start cwd フォールバック.
-    const cwd = ctx.activeRepoState.lastActive ?? ctx.meta.cwd;
-    const stat = gatherRepoStat(cwd);
-    applyAutoTitle(ctx, stat); // auto-refresh title each cycle in case branch changed
-    // v0.4: also refresh the live-state skill so claude sees the snapshot.
-    if (ctx.injector) writeSessionStateSkill(ctx.injector, stat);
-    await ctx.concordia.stat(ctx.sessionId, stat);
-  } catch (err) {
-    process.stderr.write(`lictor: pushStat best-effort failed: ${(err as Error).message}\n`);
-  }
-}
-
-/**
- * 60-second background loop: active-repo relay, branch-change relay,
- * pending-tasks refresh, conflicts probe. Each step is best-effort and
- * isolated from the others.
- */
-async function pollLiveState(ctx: SidecarContext): Promise<void> {
-  if (!ctx.concordia || !ctx.sessionId) return;
-
-  // ─── active-repo relay (v0.8) ──────────────────────────────────────────
-  // ホスト Claude Code の PostToolUse hook (track-active-repo.sh) が
-  // `<state-dir>/active-repos-<claude-sid>.txt` に append している repo root
-  // 群を読み取り、 末尾エントリ (= 直近に触れたリポ) を Concordia の
-  // session.repo_path に反映する.  meta.cwd は wrap-start cwd で固定なので、
-  // 親ディレクトリで wrap している多リポ運用では実際の作業箇所を反映できない.
-  // この watcher で statusline と同精度に上書きする.
-  const claudeSid = ctx.getClaudeSessionId?.() ?? null;
-  let activeCwd = ctx.meta.cwd;
-  let activeRepos: string[] = [];
-  if (claudeSid) {
-    const stateDir = resolveActiveReposDir();
-    activeRepos = readActiveRepos(activeReposPath(stateDir, claudeSid));
-    activeCwd = pickActiveRepo(activeRepos, ctx.meta.cwd);
-  }
-  const activeChanged = activeCwd !== ctx.activeRepoState.lastActive;
-  const listChanged = !sameStringList(activeRepos, ctx.activeRepoState.lastList);
-  if (activeChanged) {
-    ctx.meta.cwd = activeCwd;
-    if (ctx.injector) syncSessionContextSkill(ctx.injector, activeCwd);
-  }
-  if (activeChanged || listChanged) {
-    const previous = ctx.activeRepoState.lastActive;
-    const canonicalRepos = resolveActiveRepoRoots(activeRepos);
-    ctx.activeRepoState.lastActive = activeCwd;
-    ctx.activeRepoState.lastList = activeRepos.slice();
-    try {
-      await ctx.concordia.patchSession(ctx.sessionId, {
-        ...(activeChanged ? withRepoOrigin({ repo_path: activeCwd }) : {}),
-        active_repos: canonicalRepos,
-      });
-      await ctx.concordia.event(ctx.sessionId, {
-        kind: "lictor.active_repo.changed",
-        payload: {
-          active: activeCwd,
-          previous,
-          repos: canonicalRepos,
-        },
-      });
-    } catch {
-      // best-effort
-    }
-  }
-
-  // 残り branch / conflicts / 標題は active repo を基準に計算する。
-  // gatherRepoStat は内部で全 git 失敗を握りつぶす (never-throw)、 applyAutoTitle も
-  // never-throw 化済。 唯一 reject し得る branch relay の await だけを try/catch で
-  // 隔離し、 何が起きても以降の pending-tasks / conflicts ステップは回す
-  // (= docstring 通りステップ間独立を保証)。
-  const stat = gatherRepoStat(activeCwd);
-  if (activeChanged) applyAutoTitle(ctx, stat);
-
-  // Branch relay — if the working branch changed since last seen, PATCH
-  // Concordia and emit an event so other sessions/dashboards stay synced.
-  if (stat.branch && stat.branch !== ctx.taskState.branch) {
-    try {
-      const next = await relayTask({
-        client: ctx.concordia,
-        sessionId: ctx.sessionId,
-        injector: ctx.injector,
-        state: ctx.taskState,
-        branch: stat.branch,
-        // Don't auto-fill desc — that's the user/claude's job via lictor cli task set.
-        source: "auto",
-      });
-      ctx.taskState = next;
-      // Conflict mark may shift on branch change; refresh title.
-      applyAutoTitle(ctx, stat);
-    } catch (err) {
-      process.stderr.write(`lictor: pollLiveState branch relay best-effort failed: ${(err as Error).message}\n`);
-    }
-  }
-
-  // Pending tasks → lictor-pending-tasks skill
-  if (ctx.injector && ctx.pendingStatInstructions) {
-    try {
-      await refreshPendingTasksSkill(ctx.concordia, ctx.sessionId, ctx.injector, ctx.pendingStatInstructions);
-    } catch {
-      // ignore
-    }
-  }
-
-  // Conflicts → lictor-conflicts skill + title mark
-  if (ctx.injector) {
-    try {
-      const cs = await refreshConflictState(ctx.concordia, ctx.sessionId, ctx.injector, {
-        repo: activeCwd,
-        branch: stat.branch,
-      });
-      const changed = cs.titleMark !== ctx.conflictState.titleMark;
-      ctx.conflictState = cs;
-      if (changed) applyAutoTitle(ctx, stat);
-    } catch {
-      // ignore
-    }
-  }
-}
-
-function sameStringList(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }

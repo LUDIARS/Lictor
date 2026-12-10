@@ -5,6 +5,7 @@ import { parseTaskSetArgs } from "./task-set-args.js";
 import { gitCheckoutProbe, resolveTaskSetRepo } from "./task-set-repo.js";
 import { resolveChatInput } from "./chat-input.js";
 import { isUnknownPrSubmission, prSubmissionUnknownMessage } from "./pr-submit-outcome.js";
+import { resolveSidecarPort } from "./attach/attach-port.js";
 
 // Allow the sidecar's upstream deadline to produce a reply before the CLI gives up.
 const PR_SUBMIT_DEADLINE_MS = 120_000;
@@ -23,10 +24,12 @@ export async function runClient(args: string[]): Promise<void> {
     return;
   }
 
-  const port = process.env.LICTOR_PORT;
+  // pty ラップは LICTOR_PORT を渡す。 bridge attach は claude session id から登録ファイルを引く。
+  const port = resolveSidecarPort({ env: process.env, cwd: process.cwd() });
   if (!port) {
     process.stderr.write(
-      "lictor cli: LICTOR_PORT not set — this command must run under `lictor claude ...`.\n" +
+      "lictor cli: LICTOR_PORT not set — this command must run under `lictor claude ...`\n" +
+        "(or in a Remote Control session that Lictor attached to).\n" +
         "Tip: existing Concordia hooks that bypass Lictor will keep working, but get no\n" +
         "session integration. Wrap with lictor to enable persona-aware title / chat / stat.\n",
     );
