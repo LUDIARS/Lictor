@@ -2,14 +2,14 @@
  * `lictor attach` の引数 (attach-hook が組み立てて渡す)。
  *
  *   lictor attach --claude-session-id <id> --claude-pid <pid> --cwd <path>
- *                 [--transcript <path>] [--kind <environment-kind>]
+ *                 [--transcript <path>] [--kind <environment-kind>] [--model <id>]
  *
  * @implements SPEC-BRIDGE-ATTACH (spec/feature/bridge-session-attach.md)
  */
 
 import { isValidClaudeSessionId, type AttachTarget } from "./attach-policy.js";
 
-const FLAGS = ["--claude-session-id", "--claude-pid", "--cwd", "--transcript", "--kind"] as const;
+const FLAGS = ["--claude-session-id", "--claude-pid", "--cwd", "--transcript", "--kind", "--model"] as const;
 
 export function buildAttachArgs(target: AttachTarget): string[] {
   const args = [
@@ -20,6 +20,7 @@ export function buildAttachArgs(target: AttachTarget): string[] {
   ];
   if (target.transcriptPath) args.push("--transcript", target.transcriptPath);
   if (target.environmentKind) args.push("--kind", target.environmentKind);
+  if (target.model) args.push("--model", target.model);
   return args;
 }
 
@@ -47,5 +48,6 @@ export function parseAttachArgs(argv: readonly string[]): AttachTarget {
     cwd,
     transcriptPath: values.get("--transcript") ?? null,
     environmentKind: values.get("--kind") ?? null,
+    model: values.get("--model") ?? null,
   };
 }

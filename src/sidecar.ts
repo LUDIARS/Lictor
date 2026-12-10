@@ -26,8 +26,6 @@ import { writePermissionLog } from "./permission-log.js";
 import type { PermissionPendingBuffer, PermissionObservation } from "./permission-pending.js";
 import type { PermissionAuditWriter } from "./permission-audit.js";
 import { PermissionRuntime } from "./permission-runtime.js";
-import type { AttachInbox } from "./attach/attach-inbox.js";
-import { ATTACH_INBOX_DRAIN_PATH } from "./attach/attach-delivery.js";
 import {
   buildSendFileFallbackText,
   buildSendFileText,
@@ -124,11 +122,6 @@ export interface SidecarContext {
   requestGracefulExit: ((opts?: { immediate?: boolean }) => void) | null;
   shutdown?: SessionShutdown | null;
   collaboration?: SessionCollaboration | null;
-  /**
-   * bridge attach (pty 無し) のときだけ持つ inject の受信箱。 hook が
-   * `POST /v1/attach/inbox/drain` で取り出す。 pty ラップでは null / 未指定。
-   */
-  attachInbox?: AttachInbox | null;
 }
 
 export interface Sidecar {
@@ -224,11 +217,6 @@ async function handle(
       return writeJson(res, error instanceof CollaborationError ? error.status : 502,
         { error: error instanceof CollaborationError ? error.message : "collaboration_outcome_unknown" });
     }
-  }
-
-  if (method === "POST" && url === ATTACH_INBOX_DRAIN_PATH) {
-    if (!ctx.attachInbox) return writeJson(res, 404, { error: "attach_inbox_unavailable" });
-    return writeJson(res, 200, ctx.attachInbox.drain());
   }
 
   if (method === "GET" && url === "/v1/health") {

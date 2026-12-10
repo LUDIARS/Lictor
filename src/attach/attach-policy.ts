@@ -21,6 +21,8 @@ export interface AttachHookInput {
   transcript_path?: unknown;
   cwd?: unknown;
   source?: unknown;
+  /** Claude Code が SessionStart の入力に載せる model (版によっては無い)。 */
+  model?: unknown;
 }
 
 export type AttachSkipReason =
@@ -37,6 +39,8 @@ export interface AttachTarget {
   cwd: string;
   transcriptPath: string | null;
   environmentKind: string | null;
+  /** hook 入力の model。 無ければ null (attach 側が起動コマンドから補う)。 */
+  model: string | null;
 }
 
 export type AttachDecision =
@@ -89,6 +93,7 @@ export function decideAttach(
         ? input.transcript_path
         : null,
       environmentKind: kind,
+      model: typeof input.model === "string" && input.model.trim() ? input.model.trim() : null,
     },
   };
 }

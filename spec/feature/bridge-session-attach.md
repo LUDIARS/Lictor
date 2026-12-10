@@ -19,6 +19,13 @@ Remote Control が起こすセッションは `claude --print --sdk-url … --in
 
 ## SPEC-BRIDGE-ATTACH
 
+### 原則: Lictor と LLM のやりとりはファイルで行う
+
+- attach した Lictor は pty を持たず、 打鍵 (pty 書き込み) やコンソール操作を一切しない。
+- Lictor → LLM: Concordia から届いた指示・通知は郵便受けのファイルに置くだけ。 取り出しは LLM 側
+  (hook または LLM 自身がフォルダを読む) が行う。
+- LLM → Lictor: 従来どおり `lictor cli ...` (loopback の sidecar HTTP)。 端末は使わない。
+
 ### 起動 (SessionStart hook)
 
 - `lictor cli attach-hook` を SessionStart hook として全セッションに登録する。
@@ -29,21 +36,29 @@ Remote Control が起こすセッションは `claude --print --sdk-url … --in
     カンマ区切りに変更可)。 `LICTOR_ATTACH=1` は種別を問わず attach させる
   - hook 入力の `session_id` が妥当で、 `CLAUDE_PID` (claude 本体の pid) が分かる
 - 同じ claude セッションに生きた attach が既にあれば起こさない (resume / compact でも hook は来る)。
-- hook は登録ファイルができるまで最大 10 秒待ち、 additionalContext で attach できたことと
-  使えない操作 (打鍵系) を伝える。 `CLAUDE_ENV_FILE` があれば `LICTOR_PORT` を書き足す。
+- hook は登録ファイルができるまで最大 10 秒待ち、 additionalContext で attach できたこと、
+  郵便受けのフォルダ、 使えない操作 (打鍵系) を伝える。 `CLAUDE_ENV_FILE` があれば `LICTOR_PORT` を書き足す。
 - hook は失敗しても常に exit 0。 セッションの起動を止めない。
 
 ### attach プロセス (`lictor attach`)
 
 - pty を持たない。 持つのは sidecar HTTP (loopback 限定)、 Concordia 登録と WebSocket、
-  stat / active-repo / branch の定期反映、 inject の受信箱。
+  stat / active-repo / branch の定期反映、 郵便受けへの書き込み。
 - Concordia へは pty ラップと同じ `lictor-<uuid>` で登録し、 `wrapped_by: "lictor"` を保つ
   (Cc の inject 受け手判定がこれを見る)。 追加で `lictor_mode: "attach"`、 `claude_session_id`、
   `claude_pid`、 `claude_environment_kind`、 分かれば `transcript_path` を載せる。
+- 起動時の model / effort を、 pty ラップと同じ metadata キー (`model` / `effort`) で Concordia に載せる
+  (`src/attach/attach-runtime.ts`)。 値は正規化せず、 形だけ確かめる
+  (model は `^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,99}$`、 effort は `low` / `medium` / `high` / `xhigh` / `max`)。
+  - model: SessionStart の hook 入力 `model` (attach 引数 `--model`) > claude 本体の起動コマンドの `--model`
+  - effort: claude 本体の起動コマンドの `--effort` > env `CLAUDE_EFFORT`
+  - 起動コマンドは読むだけ (Windows は `Win32_Process.CommandLine`、 Linux は `/proc/<pid>/cmdline`、
+    他は `ps`)。 attach は打鍵しないので、 起動後に model / effort を切り替えることはしない
+    (`POST /v1/runtime/model-effort` は従来どおり 503)。
 - 寿命は claude 本体に結び付ける。 5 秒ごとに `CLAUDE_PID` の生存を確かめ、 居なくなったら
-  登録ファイルを消し、 Concordia の登録を解いて終わる。
+  登録ファイルと郵便受けを消し、 Concordia の登録を解いて終わる。
 - Cc の終了要求 (force-exit / graceful-exit) では Lictor だけが離れる。 claude 本体は kill しない
-  (Remote Control のセッションはクラウド側が持ち主)。
+  (Remote Control のセッションはクラウド側が持ち主)。 このとき郵便受けの未配送分は残す。
 - ログは `<workspace>/.lictor/attached/<claude-session-id>.log` (stderr のみ)。
 
 ### 登録ファイルとポート解決
@@ -56,21 +71,29 @@ Remote Control が起こすセッションは `claude --print --sdk-url … --in
 - `lictor cli` は `LICTOR_PORT` が無いとき、 env の `CLAUDE_CODE_SESSION_ID` で登録ファイルを引く
   (`src/attach/attach-port.ts`)。 他セッションの id を推測しない。
 
-### Cc からの指示・通知の受け渡し
+### Cc からの指示・通知の受け渡し (郵便受け)
 
-- pty が無いので打鍵できない。 `session.inject` と `question.answered` の本文は受信箱へ積む
-  (1 件 16,000 文字・50 件まで。 超えた古いものは捨てて件数を伝える)。
+- 置き場所: `<workspace>/.lictor/attached/<claude-session-id>/inbox/`。
+  `session.inject` と `question.answered` の本文を 1 件 1 ファイル
+  (`<時刻ms>-<pid>-<連番>.json`、 `{text, source, received_at, dropped_before?}`) で置く。
+  書きかけを読ませないよう、 inbox の外で書いてから rename する。
+- 上限: 1 件 16,000 文字 (超過分は切り詰め)、 inbox は 50 件。 超えたら古いものから捨て、
+  捨てた数を次の 1 件の `dropped_before` に記す。
+- 取り出し: `inbox/` から `delivered/` への rename を取り出しの印にする。 hook が並んで走っても
+  同じ通知を二度渡さない。 `delivered/` は直近 50 件を残す。
 - `lictor cli attach-deliver <Event>` を PostToolUse / UserPromptSubmit / Stop hook に登録する。
-  hook は sidecar の `POST /v1/attach/inbox/drain` で受信箱を空にし、
+  hook は sidecar に問い合わせず郵便受けだけを読み、
   - PostToolUse / UserPromptSubmit: `hookSpecificOutput.additionalContext` で渡す
   - Stop: `{decision: "block", reason}` でターンを終わらせず、 通知へ対応させる
+- hook が無い・動かない場合でも、 LLM はフォルダを直接読んで同じ通知を受け取れる。
+  Lictor が落ちても未配送分は残る。
 - pty ラップ配下 (`LICTOR_PID` がある) では何もしない。
 
 ### 制約 (この版で扱わないもの)
 
 - セッションが完全に止まっている (ターン外) 間に届いた通知は、 次の発言・ツール実行・ターン終了まで
-  受信箱に留まる。 止まっているセッションを Lictor から起こす手段は無い。
-- 端末が無いので、 タイトル・rename・slash・keys・AskUserQuestion picker の打鍵確定は使えない (503)。
+  郵便受けに留まる (LLM が自分でフォルダを読めば取れる)。 止まっているセッションを Lictor から起こす手段は無い
+- 打鍵しないので、 タイトル・rename・slash・keys・AskUserQuestion picker の打鍵確定は使えない (503)。
 - transcript の中継 (Discord への応答転送・ask マーカーの検出) は行わない。 transcript_path は
   Concordia へ登録時に渡す。
 - skill の注入 (`--add-dir`) は起動後にできないため行わない。
@@ -93,5 +116,6 @@ hook はユーザー設定 (`~/.claude/settings.json`) に置く。 attach の�
 
 ## テスト
 
-[`../../tests/bridge-attach.test.ts`](../../tests/bridge-attach.test.ts): 判定、 引数の往復、 受信箱、
-hook 出力、 登録ファイル (置き場所・生存・自分の記録だけ消す)、 ポート解決。
+[`../../tests/bridge-attach.test.ts`](../../tests/bridge-attach.test.ts): 判定、 引数の往復、 郵便受け
+(順序・上限・二重取り出し防止・壊れたファイル)、 hook 出力、 登録ファイル (置き場所・生存・自分の記録だけ消す)、
+ポート解決、 起動コマンドの分解と model / effort の決定順。

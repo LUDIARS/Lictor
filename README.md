@@ -199,7 +199,6 @@ Concordia の PR 一覧で受付を照合してください。
 | POST   | `/v1/internal/permission-check` | `{tool_name, tool_input?, permission_mode?, guard_result?}` | PreToolUse hook bridge. Records the attempted call and returns `{deferred:true}` in **every** permission mode — it never emits a decision, so Claude Code stays authoritative and no card is posted here. PreToolUse runs before Claude evaluates its rules, so deciding here would gate calls settings.json already allows. |
 | POST   | `/v1/internal/notification` | `{message, cwd?, claude_session_id?}` | Notification hook bridge — the only reliable signal that Claude actually stopped for a human. Posts a permission card to Concordia only for permission-waiting messages (idle nudges are dropped), correlating with the most recent PreToolUse observation. Returns `{ok, kind, matched, posted, request_id}`. |
 | POST   | `/v1/internal/permission-response` | `{request_id, decision, reason?}` | Answer a permission request by injecting a fixed key sequence into the open TUI dialog (`{ok:true, via:"keystroke"}`). Cards expire 10 minutes after posting so a late answer cannot key an unrelated dialog. |
-| POST   | `/v1/attach/inbox/drain`   | —                                      | Bridge attach only: return and clear the queued Concordia injects `{items:[{text,source,received_at}], dropped}`. 404 when the sidecar wraps a pty. Called by `lictor cli attach-deliver`. |
 | POST   | `/v1/internal/force-exit`  | `{ "immediate"?: bool }`               | Terminate the wrapped AI process. Called by Concordia after session DELETE. **Default is graceful**: waits until the transcript has been idle (`LICTOR_SESSION_END_IDLE_KILL_MS`, default 5 min) so `session-end`'s log save isn't truncated mid-write, with a hard cap (`LICTOR_SESSION_END_MAX_WAIT_MS`, default 30 min). `{"immediate":true}` kills now (SIGTERM). 503 only if sidecar is not wrapping a pty (e.g. smoke harness). |
 
 All requests must originate from `127.0.0.1` / `::1`. The port is bound on
@@ -270,8 +269,11 @@ pass through `lictor claude`. Registering `lictor cli attach-hook` as a
 SessionStart hook starts a detached, pty-less `lictor attach` for those sessions:
 sidecar + Concordia registration + live-state loop, tied to the claude pid.
 `lictor cli` finds the sidecar from `CLAUDE_CODE_SESSION_ID` when `LICTOR_PORT`
-is absent, and `lictor cli attach-deliver <Event>` (PostToolUse /
-UserPromptSubmit / Stop) hands queued Concordia injects to the model. See
+is absent. The attached Lictor exchanges messages with the session's LLM
+through files only (no pty writes, no console tricks): Concordia injects are
+written to `<workspace>/.lictor/attached/<claude-session-id>/inbox/*.json`, and
+`lictor cli attach-deliver <Event>` (PostToolUse / UserPromptSubmit / Stop)
+moves them to `delivered/` and hands them to the model. See
 [the spec](spec/feature/bridge-session-attach.md) for the hook settings and limits.
 
 ## Concordia integration

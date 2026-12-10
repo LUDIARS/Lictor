@@ -547,10 +547,14 @@ sidecar, Concordia registration (`concordia-session.ts`) and live-state loop
   owns it). Concordia force-exit only detaches Lictor.
 - Port discovery: a record file keyed by the claude session id, because env
   cannot be added to an already-running claude's tool children.
-- Inject delivery: injects go to an in-memory inbox; hooks drain it through
-  `POST /v1/attach/inbox/drain` and return it as `additionalContext`
-  (PostToolUse / UserPromptSubmit) or a Stop `block` reason. A fully idle
-  session receives it on the next turn. No new Concordia call is added.
+- Lictor ↔ LLM exchange is file-based only: no pty writes, no console tricks.
+  Injects are written one file each to
+  `<workspace>/.lictor/attached/<sid>/inbox/`; hooks claim them by renaming
+  into `delivered/` (so parallel hooks never deliver twice) and return them as
+  `additionalContext` (PostToolUse / UserPromptSubmit) or a Stop `block`
+  reason. The LLM may also read the folder directly. Undelivered mail survives
+  a Lictor crash. A fully idle session receives it on the next turn. No new
+  Concordia call or sidecar endpoint is added.
 
 Spec: `spec/feature/bridge-session-attach.md`.
 

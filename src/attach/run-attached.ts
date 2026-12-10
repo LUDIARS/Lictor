@@ -2,8 +2,8 @@
  * `lictor attach` — 既に動いている headless claude (Remote Control の bridge セッション)
  * に Lictor を後付けする常駐プロセス.
  *
- * pty は持たない。 持つのは sidecar HTTP・Concordia 登録・WebSocket・定期の状態反映・
- * inject の受信箱だけ。 寿命は claude 本体の pid に結び付け、 claude が居なくなったら
+ * pty は持たず、 打鍵やコンソール操作もしない。 持つのは sidecar HTTP・Concordia 登録・
+ * WebSocket・定期の状態反映だけで、 LLM への指示・通知は郵便受け (ファイル) に置く。 寿命は claude 本体の pid に結び付け、 claude が居なくなったら
  * 登録を解いて終わる。 claude 本体には一切手を出さない (kill しない)。
  *
  * @implements SPEC-BRIDGE-ATTACH (spec/feature/bridge-session-attach.md)
@@ -15,7 +15,6 @@ import { newNotifyState } from "../event-reactor.js";
 import { newTaskState } from "../task-relay.js";
 import { PendingStatInstructions } from "../pending-stat-instructions.js";
 import { PROVIDERS } from "../provider.js";
-import { providerRuntimeMetadata } from "../provider-runtime-metadata.js";
 import {
   pollDiscordChannels,
   tryRegisterConcordia,
@@ -23,10 +22,11 @@ import {
   type ConcordiaSlot,
 } from "../concordia-session.js";
 import { POLL_INTERVAL_MS, pollLiveState, pushStat, STAT_INTERVAL_MS } from "../live-state.js";
-import { AttachInbox } from "./attach-inbox.js";
+import { mailboxPaths, prepareMailbox, removeMailbox, type MailboxPaths } from "./attach-mailbox.js";
 import { createAttachDispatch } from "./attach-reactor.js";
 import { parseAttachArgs } from "./attach-args.js";
 import type { AttachTarget } from "./attach-policy.js";
+import { resolveAttachRuntime } from "./attach-runtime.js";
 import {
   isPidAlive,
   prepareAttachDir,
@@ -70,7 +70,10 @@ async function attach(target: AttachTarget, dir: string): Promise<void> {
   const meta = gatherBaseMeta();
   meta.cwd = target.cwd;
   meta.provider = PROVIDERS.claude.name;
-  const concordia = await tryRegisterConcordia(meta, PROVIDERS.claude, providerRuntimeMetadata("claude", []), {
+  // 起動時の model / effort を pty ラップと同じ metadata キーで Concordia に載せる。
+  const runtime = resolveAttachRuntime({ claudePid: target.claudePid, hookModel: target.model, env: process.env });
+  log(`runtime model=${runtime.model ?? "(unknown)"} effort=${runtime.effort ?? "(unknown)"}`);
+  const concordia = await tryRegisterConcordia(meta, PROVIDERS.claude, runtime, {
     transcriptPath: target.transcriptPath,
     metadata: {
       lictor_mode: ATTACH_MODE,
@@ -85,7 +88,8 @@ async function attach(target: AttachTarget, dir: string): Promise<void> {
     meta.role_label = concordia.roleLabel;
   }
 
-  const inbox = new AttachInbox();
+  const mailbox = mailboxPaths(dir, target.claudeSessionId) as MailboxPaths;
+  prepareMailbox(mailbox);
   let stop: (reason: string) => void = () => {};
   const ctx: SidecarContext = {
     meta,
@@ -108,14 +112,13 @@ async function attach(target: AttachTarget, dir: string): Promise<void> {
     forceExit: () => stop("force-exit"),
     requestGracefulExit: () => stop("graceful-exit"),
     shutdown: null,
-    attachInbox: inbox,
   };
   const sidecar = await startSidecar(ctx);
   if (concordia) {
     concordia.client.patchSession(concordia.id, { metadata: { lictor_port: sidecar.port } })
       .catch((err) => log(`failed to publish lictor_port (${(err as Error).message})`));
     void pollDiscordChannels(ctx, concordia.client, concordia.id);
-    const dispatch = createAttachDispatch(ctx, inbox, log);
+    const dispatch = createAttachDispatch(ctx, mailbox, log);
     concordia.channel.attach({ onMessage: dispatch, onDisconnect: () => {} });
   }
 
@@ -141,6 +144,9 @@ async function attach(target: AttachTarget, dir: string): Promise<void> {
     concordia?.channel.close();
     sidecar.close();
     removeAttachRecord(dir, target.claudeSessionId, process.pid);
+    // claude が居なくなったら読む者がいないので郵便受けも片付ける。 claude が生きている
+    // (Cc の終了要求で離れるだけ) なら、 未配送分を hook が渡せるよう残す。
+    if (!isPidAlive(target.claudePid)) removeMailbox(mailbox);
     void unregisterConcordiaSession(concordia).finally(() => process.exit(0));
   };
   process.on("SIGINT", () => stop("SIGINT"));

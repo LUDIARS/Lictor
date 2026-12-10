@@ -870,7 +870,10 @@ test("startTranscriptTail: one multi-frame line preserves order through the lega
       pinnedTranscriptPath: transcriptPath,
     });
     try {
-      await sleep(700);
+      // legacy relay は 1 フレームずつ順に POST する。 審査機が混んでいると 2 件目が
+      // 固定の待ち時間に間に合わないため、 2 件届くまで (上限付きで) 待ってから比べる。
+      const deadline = Date.now() + 5_000;
+      while (received.length < 2 && Date.now() < deadline) await sleep(50);
       assert.deepEqual(received, [
         { seq: 0, kind: "thinking" },
         { seq: 1, kind: "text" },
