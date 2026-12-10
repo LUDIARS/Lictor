@@ -22,6 +22,8 @@ import type { TranscriptReadResult } from "./transcript-tail.js";
 import { extractPendingQuestions, postPendingQuestion } from "./ask-question-relay.js";
 import { parseShutdownRequest, type SessionShutdown } from "./session-shutdown.js";
 import { applyRuntimeModelEffort } from "./runtime-model-effort.js";
+import { parseWorktreeRequest, structorArgs } from "./structor/worktree-request.js";
+import { httpStatusFor, runStructor } from "./structor/structor-runner.js";
 import { writePermissionLog } from "./permission-log.js";
 import type { PermissionPendingBuffer, PermissionObservation } from "./permission-pending.js";
 import type { PermissionAuditWriter } from "./permission-audit.js";
@@ -680,6 +682,18 @@ async function handle(
 
   // POST /v1/repin — /clear なしで relay を生 transcript へ束縛し直す (stall 手動復帰)。
   // Concordia の re-pin Reaction-Workflow / 運用者が叩く。 transcript-tail 未起動なら 503。
+  // worktree の作成・片付け・ブランチ削除を Structor に任せる (spec/feature/structor-worktree.md)。
+  // 前提条件の確認と監査は Structor が行う。 断られた操作を別の手段でやり直さない。
+  // Concordia を介さないので、 Concordia が無くても使える。
+  if (method === "POST" && url === "/v1/worktree") {
+    const body = await readJson(req);
+    if (!body.ok) return writeJson(res, 400, { error: body.error });
+    const parsed = parseWorktreeRequest(body.value);
+    if (!parsed.ok) return writeJson(res, 400, { error: parsed.error });
+    const outcome = await runStructor(structorArgs(parsed.value), { env: process.env });
+    return writeJson(res, httpStatusFor(outcome), { op: parsed.value.op, ...outcome });
+  }
+
   if (method === "POST" && url === "/v1/repin") {
     if (!ctx.repinTranscript) {
       return writeJson(res, 503, {

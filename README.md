@@ -149,6 +149,7 @@ lictor cli event branch.created '{"branch":"feat/x"}'
 lictor cli conflicts                  # other sessions on the same repo
 lictor cli implement begin --task "Fix review workflow"
 lictor cli implement review           # submit or retry through Cc/Revisor
+lictor cli wt remove <path>           # clean up a merged worktree through Structor
 lictor cli pr submit [--repo <path>] [--branch <name>]
 ```
 
@@ -194,6 +195,7 @@ Concordia の PR 一覧で受付を照合してください。
 | POST   | `/v1/implementation-tools/service` | `{service_code, action, note?}`  | Run Cc testing claim → Excubitor control → release in one request |
 | POST   | `/v1/implementation-tools/review` | —                                  | Submit or retry this session's Revisor local PR |
 | POST   | `/v1/pr/submit`              | `{repo_path, branch?}`                 | Submit a local PR for the supplied repository without requiring an implementation-session repository binding; `branch`, when provided, must be non-empty |
+| POST   | `/v1/worktree`               | `{op, repo?, path?, branch?, worktree?}` | Run a Structor worktree operation (`add` / `remove` / `prune` / `link-deps` / `branch-remove`). Absolute paths only. 200 done, 409 refused (reason in `error.code`), 400 bad request, 502 error, 503 Structor missing. See `spec/feature/structor-worktree.md` |
 | GET    | `/v1/transcript`           | `?limit=N&raw=0\|1`                     | Read the wrapped agent's recent transcript (Claude / Codex JSONL). `limit` 1–500 (default 50). `raw=1` returns parsed JSONL objects, else slim `lineToFrame` frames. Returns `{path, available, total_lines, returned, frames\|lines}`. 503 when transcript-tail is inactive (no Concordia / no pty). |
 | POST   | `/v1/repin`                | —                                      | Re-pin the transcript relay **without `/clear`**: releases the current (dead/rotated) JSONL claim and re-discovers the live transcript via claim-guarded mtime. Recovers a stalled relay (e.g. after Concordia restarts severed the binding). Returns `{ok, path}` (200 on rebind, 409 if no fresh transcript found). 503 when transcript-tail is inactive. Called by Concordia's re-pin Reaction-Workflow or an operator. |
 | POST   | `/v1/internal/permission-check` | `{tool_name, tool_input?, permission_mode?, guard_result?}` | PreToolUse hook bridge. Records the attempted call and returns `{deferred:true}` in **every** permission mode — it never emits a decision, so Claude Code stays authoritative and no card is posted here. PreToolUse runs before Claude evaluates its rules, so deciding here would gate calls settings.json already allows. |
@@ -230,6 +232,7 @@ stripped first).
 | `LICTOR_DISABLE_CONCORDIA`   | (unset)     | Set to `1` to skip Concordia registration entirely (v0.0 behavior) |
 | `LICTOR_ATTACH`              | (unset)     | `0` disables bridge attach; `1` attaches regardless of `CLAUDE_CODE_ENVIRONMENT_KIND` |
 | `LICTOR_ATTACH_KINDS`        | `bridge`    | Comma-separated `CLAUDE_CODE_ENVIRONMENT_KIND` values that `lictor cli attach-hook` attaches to |
+| `LICTOR_STRUCTOR_BIN`        | `%LOCALAPPDATA%\Structor\bin\structor.exe` (Windows) | Structor executable used by `/v1/worktree` and `lictor cli wt` |
 | `LICTOR_PIN_TRANSCRIPT`      | (unset)     | Set to `1` to pin the session-id (`--session-id`) and export `LICTOR_TRANSCRIPT_FILE` to the child even when Concordia is disabled. For headless workers that need to read their own transcript |
 | `LICTOR_INITIAL_PROMPT_FILE` | (unset) | Absolute path of a UTF-8 file (max 64 KiB) holding the first request. Lictor copies it into the session dir (`<workspace>/.lictor/sessions/<id>/`) and, for claude, appends `-- "次のファイルを読み、その依頼に従ってください: <copy>"` to the launch args instead of typing the text; a matching first inject is then dropped. Other providers or a failed check launch as before and post `lictor.initial_prompt.fallback`. Not inherited by the child. See DESIGN "Initial prompt as a launch argument" |
 | `CONCORDIA_DELEGATION_PROMPT_FILE` | (unset) | Set by Concordia `/v1/delegation/invoke` to a rendered prompt file. Lictor reads it and pastes+submits it into the wrapped CLI once the TUI is up (delegation auto-inject) |

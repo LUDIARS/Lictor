@@ -75,6 +75,15 @@ Usage:
   lictor cli pr submit [--repo <path>] [--branch <name>]
                                        Submit a local PR without requiring an
                                        implementation-session repository binding.
+  lictor cli wt add <repo> <path> <branch>
+  lictor cli wt remove <path>
+  lictor cli wt prune <repo>
+  lictor cli wt link-deps <worktree>
+  lictor cli wt branch-remove <repo> <branch>
+                                       Create / clean up worktrees through
+                                       Structor (it checks preconditions,
+                                       refuses with a reason, and audits).
+                                       Refusal exits 3; do not retry by hand.
   lictor cli state                     Print live notify/conflict/task state.
 
   lictor cli slash <cmd> [args...]     Inject \`/<cmd> <args>CR\` into the wrapped

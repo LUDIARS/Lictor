@@ -558,6 +558,19 @@ sidecar, Concordia registration (`concordia-session.ts`) and live-state loop
 
 Spec: `spec/feature/bridge-session-attach.md`.
 
+## Structor worktree operations
+
+Sessions connected to Lictor are the sanctioned route, so worktree creation and
+cleanup need no separate permission scheme: `POST /v1/worktree` (and
+`lictor cli wt`) runs Structor, which checks preconditions itself, refuses with
+a reason code (exit 3 → HTTP 409) and writes its own audit log. Lictor only
+validates the shape (absolute paths, no leading `-`, no control characters,
+git-safe branch names) and runs `structor.exe --json ...` with `execFile`
+(no shell). It does not call Concordia, so it works without one. Concordia can
+reach it through the session's `metadata.lictor_port`.
+
+Spec: `spec/feature/structor-worktree.md`.
+
 ## Delegation prompt auto-inject
 
 When Concordia spawns a lictor-wrapped agent via `POST /v1/delegation/invoke`,

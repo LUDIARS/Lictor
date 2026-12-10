@@ -6,6 +6,7 @@ import { gitCheckoutProbe, resolveTaskSetRepo } from "./task-set-repo.js";
 import { resolveChatInput } from "./chat-input.js";
 import { isUnknownPrSubmission, prSubmissionUnknownMessage } from "./pr-submit-outcome.js";
 import { resolveSidecarPort } from "./attach/attach-port.js";
+import { buildWorktreeCliRequest } from "./structor/worktree-cli-args.js";
 
 // Allow the sidecar's upstream deadline to produce a reply before the CLI gives up.
 const PR_SUBMIT_DEADLINE_MS = 120_000;
@@ -75,6 +76,9 @@ export async function runClient(args: string[]): Promise<void> {
       return;
     case "pr":
       await cmdPr(port, rest);
+      return;
+    case "wt":
+      await cmdWorktree(port, rest);
       return;
     case "state":
       process.stdout.write((await getText(port, "/v1/lictor/state")) + "\n");
@@ -151,6 +155,22 @@ async function cmdPr(port: string, rest: string[]): Promise<void> {
     });
   if (isUnknownPrSubmission(reply.status, reply.body)) throw reconcile();
   process.stdout.write(checkPostReply(reply) + "\n");
+}
+
+const WT_USAGE = "lictor cli wt <add <repo> <path> <branch> | remove <path> | prune <repo> | link-deps <worktree> | branch-remove <repo> <branch>>";
+
+/**
+ * worktree の作成・片付けを sidecar 経由で Structor に任せる。 相対パスはこのコマンドの
+ * cwd から絶対パスにして渡す (sidecar の cwd に左右されない)。 断られたら理由を表示して
+ * exit 3 (Structor と同じ)。 別の手段でやり直さない。
+ */
+async function cmdWorktree(port: string, rest: string[]): Promise<void> {
+  const payload = buildWorktreeCliRequest(rest, process.cwd());
+  if (!payload) return usage(WT_USAGE);
+  const reply = await request(port, "POST", "/v1/worktree", JSON.stringify(payload));
+  process.stdout.write(reply.body + "\n");
+  if (reply.status === 200) return;
+  process.exitCode = reply.status === 409 ? 3 : reply.status === 400 ? 2 : 1;
 }
 
 async function cmdImplement(port: string, rest: string[]): Promise<void> {
