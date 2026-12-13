@@ -1,7 +1,7 @@
 # Lictor の C++ 化 — 調査結果と移行計画
 
 - 日付: 2026-12-13
-- 状態: 調査 (実装方針の承認待ち)
+- 状態: Phase 1 着手 (4 hook を移植済み。既定は TS 版のまま)
 - 試作: [`cpp/`](../../cpp/README.md) (POSIX のみ。`npm` / `bin/lictor.mjs` には繋いでいない)
 
 ## 1. 結論
@@ -21,6 +21,14 @@ WebSocket / JSON / ファイル追従) と **Lorica** (堅牢化) があり、Li
 ただし **Windows (主な実行環境) の部分は未検証**。ConPTY 実装は未着手で、Portus の Windows
 ビルドも実機では確認されていない (Portus README)。ここが最大のリスクなので、移行は
 「Windows で動く最小の縦切り」から始める (§6 Phase 0)。
+
+### 決まったこと (2026-12-13)
+
+- Portus と Lorica は、各サービスが必要に応じて使う (Lictor も必要な部分だけ使う)。
+- 移行作業はこのまま続ける。
+- 「UI は Os、Gn は使わなかったので不要」 の指示は、 Lictor のどこを指すか確認中
+  (Lictor 自身は UI を持たず、 Genius は `/v1/runtime/model-effort` の前段で Cc が使うだけ)。
+  確認が取れるまで、 その部分は削らない。
 
 ## 2. 現状の規模
 
@@ -90,11 +98,18 @@ transcript 解析では使わない)。
 5. **Portus の Linux ビルドが main で壊れている**: `cpp/src/log/sink.cpp` で、Augur が注入した
    `#include` が `#ifdef _WIN32` の中にあり、使う側は外にある。試作では手元の写しを直して
    ビルドした。Portus 側の修正が先に要る (Phase 0)。
-6. **JSON の孤立サロゲート**: 本文の JSON に `"\ud83d"` のような単独のエスケープが来たときの
-   扱いは、Portus の `Json::parse` と `JSON.parse` で揃っているか未確認。サニタイズの手前で
-   揃える必要がある。
-7. **数値**: `portus::Json` は数値を double で持つ。Lictor の JSON は整数か小さい値だけなので
-   問題は見つかっていないが、pid やバイト数を扱う所で確かめる。
+6. **JSON の孤立サロゲート** (差分テストで確認): `"\ud83d"` のような単独のエスケープを、
+   `JSON.parse` はそのまま保ち、 Portus の `Json::parse` は U+FFFD にする。 hook が sidecar へ
+   送る観測値の 1 文字が置き換わるだけで、 判断には使っていないので許容する。
+   sidecar を移すときは、 注入の手前のサニタイズが U+FFFD を前提にしてよいかを見直す。
+8. **TS 版 hook の終了コード**: `ask-question-hook` と `notification-hook` は、 stdin が `null`、
+   または `LICTOR_PORT` が有限だが不正 (`70000` / `42.5`) のとき、 未処理の reject が `cli.ts` まで
+   届いて exit 1 になる。 コメントの契約 (必ず exit 0) に反しているので、 C++ 版は exit 0 にした。
+9. **node-pty の Linux prebuild**: node-pty 1.1 の tarball にある prebuild は darwin / win32 だけで、
+   Linux では install スクリプトが `node-gyp rebuild` にフォールバックする。 CLAUDE.md の
+   「gyp からのビルド禁止」 は Linux では守れていない (`--ignore-scripts` で入れると `pty.node` が無く、
+   `tests/wrap-env.test.ts` と `tests/codex-transport.test.ts` が読み込みで落ちる)。 C++ 化すれば
+   forkpty で済むので解消する。
 
 ## 6. 移行の段階
 
@@ -119,6 +134,26 @@ TS 版を動かしたまま外側から置き換える。sidecar の HTTP API �
 - HTTP 境界は既存の smoke スクリプト (`tests/smoke-*.mjs`) を C++ の sidecar に向けて流す。
 - TS のテストは各段階で C++ に置き換わるまで消さない。
 
+### Phase 1 の進み具合
+
+| hook | 状態 | 差分テスト |
+|---|---|---|
+| `permission-hook` (ほぼ全ツール呼び出し) | C++ 版あり | 一致 (U+FFFD の既知差 1 件) |
+| `ask-question-hook` (deny 応答を含む) | C++ 版あり | 一致 (TS が exit 1 になる既知差 1 件) |
+| `notification-hook` | C++ 版あり | 一致 (TS が exit 1 になる既知差 2 件) |
+| `send-file-hook` (64 KiB 上限、 絶対パス判定、 10 件上限) | C++ 版あり | 一致 |
+| `session-id-hook` `attach-hook` `attach-deliver` | 未着手 (ファイル書き込み・プロセス起動を含む) | — |
+
+- 切り替え: `LICTOR_NATIVE_HOOKS` に `lictor-cpp` の絶対パスを入れたときだけ、 上の 4 つを
+  C++ 版で起動する (`src/harness-hook.ts` の `NATIVE_HOOKS`)。 未設定なら今までどおり。
+- 差分テスト: `cpp/tests/hook-parity.mjs` が同じ stdin と `LICTOR_PORT` で両方を起動し、 偽の
+  sidecar に届いた要求・stdout・終了コードを比べる (29 件)。
+- 起動時間: `permission-hook` 1 回あたり Node 版 平均 57 ms → C++ 版 3 ms (Linux、 20 回平均)。
+- Windows で使うには、 Windows 向けの `lictor-cpp` が要る。 hook は pty を使わないので ConPTY
+  を待たずにビルドできるが、 Portus は OpenSSL を必須にしているため、 hook の exe にも OpenSSL
+  の DLL が付いてくる。 loopback の http しか使わないので、 Portus に OpenSSL 無しの構成を
+  足すか、 hook だけ小さな loopback クライアントにするかを Phase 0 で決める。
+
 ## 7. 決めてほしいこと
 
 1. **対応 OS**: Windows + Linux で良いか。macOS も続けるか (README は iTerm2 を挙げている)。
@@ -141,4 +176,6 @@ cmake -S cpp -B build/lictor -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<pre
 cmake --build build/lictor && ctest --test-dir build/lictor --output-on-failure
 # fixture の再生成 (TS 側の挙動が変わったとき)
 npx tsx cpp/tests/gen-sanitizer-fixtures.ts
+# hook の差分テスト (TS 版は dist を使う)
+npm run build && node cpp/tests/hook-parity.mjs build/lictor/lictor-cpp
 ```

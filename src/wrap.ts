@@ -15,7 +15,7 @@ import {
 import { gatherRepoStat } from "./stat.js";
 import { renderSkillMd, SkillInjector } from "./skill-injector.js";
 import { buildLictorHookSettings, resolveHarnessGuard } from "./harness-hook.js";
-import { currentLictorCommand } from "./lictor-command.js";
+import { currentLictorCommand, resolveNativeHookCommand } from "./lictor-command.js";
 import { newNotifyState, reactToEvent } from "./event-reactor.js";
 import { refreshPendingTasksSkill } from "./pending-tasks.js";
 import { PendingStatInstructions } from "./pending-stat-instructions.js";
@@ -736,7 +736,8 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
       // に注入する (HARNESS §4 の地雷を着手前に止める)。無ければ従来どおり。
       hooks: concordia
         ? () => buildLictorHookSettings(
-          resolveHarnessGuard(meta.cwd), activeReposStateDir, currentLictorCommand())
+          resolveHarnessGuard(meta.cwd), activeReposStateDir, currentLictorCommand(),
+          resolveNativeHookCommand())
         : null,
     });
     providerArgs = launch.args;
