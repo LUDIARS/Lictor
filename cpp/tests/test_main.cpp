@@ -1,0 +1,182 @@
+// Parity + sidecar tests for the C++ prototype. No framework: ctest runs this
+// binary and a non-zero exit fails the build.
+#include <cstdio>
+#include <fcntl.h>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <unistd.h>
+
+#include "lictor/sidecar.hpp"
+#include "lictor/terminal.hpp"
+#include "lictor/text.hpp"
+#include "portus/event_loop.hpp"
+#include "portus/json.hpp"
+#include "portus/net.hpp"
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+void check(bool ok, const std::string& what) {
+    ++g_checks;
+    if (!ok) {
+        ++g_failures;
+        std::fprintf(stderr, "FAIL: %s\n", what.c_str());
+    }
+}
+
+std::string base64_decode(const std::string& in) {
+    static const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    int val = 0, bits = -8;
+    for (char c : in) {
+        if (c == '=') break;
+        const auto pos = chars.find(c);
+        if (pos == std::string::npos) continue;
+        val = (val << 6) + static_cast<int>(pos);
+        bits += 6;
+        if (bits >= 0) {
+            out.push_back(static_cast<char>((val >> bits) & 0xFF));
+            bits -= 8;
+        }
+    }
+    return out;
+}
+
+std::string hex(const std::string& s) {
+    std::string out;
+    char b[4];
+    for (unsigned char c : s) {
+        std::snprintf(b, sizeof b, "%02x", c);
+        out += b;
+    }
+    return out;
+}
+
+void parity_cases(const char* path) {
+    std::ifstream f(path);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const auto cases = portus::Json::parse(ss.str());
+    check(!cases.items().empty(), "fixture has cases");
+    int i = 0;
+    for (const auto& c : cases.items()) {
+        const std::string in = base64_decode(c.at("input").as_string());
+        const std::string tag = "case " + std::to_string(i++) + " [" + hex(in).substr(0, 40) + "]";
+        auto expect = [&](const char* field, const std::string& got) {
+            const std::string want = base64_decode(c.at(field).as_string());
+            check(got == want, tag + " " + field + ": got " + hex(got).substr(0, 60) + " want " + hex(want).substr(0, 60));
+        };
+        expect("title", lictor::sanitize_title(in));
+        expect("rename", lictor::sanitize_rename_arg(in));
+        expect("keys", lictor::sanitize_key_seq(in));
+        const auto slash = lictor::sanitize_slash_cmd(in);
+        if (c.at("slash").is_null()) {
+            check(!slash.has_value(), tag + " slash: expected null");
+        } else {
+            check(slash.has_value() && *slash == base64_decode(c.at("slash").as_string()), tag + " slash");
+        }
+    }
+}
+
+std::string drain(int fd) {
+    std::string out;
+    char buf[4096];
+    ssize_t n;
+    while ((n = ::read(fd, buf, sizeof buf)) > 0) out.append(buf, static_cast<std::size_t>(n));
+    return out;
+}
+
+void sidecar_routes() {
+    int pipefd[2];
+    if (::pipe(pipefd) != 0) return check(false, "pipe");
+    ::fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
+    lictor::Terminal terminal(pipefd[1]);
+
+    std::mutex mu;
+    std::string typed;
+    portus::LoopThread loop_thread;
+
+    // 1) Not wrapping (no pty writer): rename/keys must answer 503.
+    {
+        lictor::Sidecar sidecar(loop_thread.loop(), lictor::SidecarContext{&terminal, {}});
+        int port = 0;
+        loop_thread.loop().dispatch_sync([&] { port = sidecar.listen(); });
+        const std::string base = "http://127.0.0.1:" + std::to_string(port);
+        portus::FetchRequest post;
+        post.method = "POST";
+        post.body = R"({"text":"x"})";
+        check(portus::fetch(base + "/v1/rename", post).status == 503, "rename without pty is 503");
+        loop_thread.loop().dispatch_sync([&] { sidecar.close(); });
+    }
+
+    lictor::PtyWriter writer = [&](std::string_view b) {
+        std::lock_guard lock(mu);
+        typed.append(b);
+    };
+    lictor::Sidecar sidecar(loop_thread.loop(), lictor::SidecarContext{&terminal, writer});
+    int port = 0;
+    loop_thread.loop().dispatch_sync([&] { port = sidecar.listen(); });
+    const std::string base = "http://127.0.0.1:" + std::to_string(port);
+
+    auto post = [&](const std::string& path, const std::string& body) {
+        portus::FetchRequest req;
+        req.method = "POST";
+        req.headers.push_back({"content-type", "application/json"});
+        req.body = body;
+        return portus::fetch(base + path, req);
+    };
+
+    const auto health = portus::fetch(base + "/v1/health");
+    check(health.status == 200 && portus::Json::parse(health.body).at("ok").as_bool(), "health ok");
+
+    auto r = post("/v1/title", R"({"text":"evil\u001b]0;x\u0007 title"})");
+    check(r.status == 200, "title 200");
+    check(drain(pipefd[0]) == "\x1b]0;evil]0;x title\x07", "title is sanitized before OSC");
+
+    check(post("/v1/title", R"({"nope":1})").status == 400, "title without text is 400");
+    check(post("/v1/title", "{not json").status == 400, "invalid JSON is 400");
+
+    r = post("/v1/rename", R"({"text":"//clear\u0000 now "})");
+    check(r.status == 200, "rename 200");
+    {
+        std::lock_guard lock(mu);
+        check(typed == "/rename clear now\r", "rename strips leading slash + C0 before typing: " + typed);
+        typed.clear();
+    }
+    check(post("/v1/rename", R"({"text":"/// \u0001 "})").status == 400, "rename empty after sanitize is 400");
+
+    r = post("/v1/keys", R"({"data":"a\u0003b\r"})");
+    check(r.status == 200, "keys 200");
+    {
+        std::lock_guard lock(mu);
+        check(typed == "ab\r", "keys drop Ctrl-C");
+    }
+
+    // Body cap: TS answers 400 "body too large"; Portus answers 413.
+    const std::string big = R"({"text":")" + std::string(70 * 1024, 'a') + R"("})";
+    check(post("/v1/title", big).status == 413, "body over 64 KiB is rejected (413)");
+
+    check(lictor::is_loopback_peer("127.0.0.1") && lictor::is_loopback_peer("::1") &&
+              lictor::is_loopback_peer("::ffff:127.0.0.1") && !lictor::is_loopback_peer("10.0.0.2"),
+          "loopback predicate");
+
+    loop_thread.loop().dispatch_sync([&] { sidecar.close(); });
+    ::close(pipefd[0]);
+    ::close(pipefd[1]);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        std::fputs("usage: lictor_tests <sanitizer-cases.json>\n", stderr);
+        return 2;
+    }
+    parity_cases(argv[1]);
+    sidecar_routes();
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}
