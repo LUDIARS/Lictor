@@ -23,7 +23,7 @@ if(WIN32)
     message(FATAL_ERROR "lictor_cpp prototype: ConPTY host not written yet (POSIX only)")
 endif()
 
-add_library(lictor_core STATIC src/text.cpp src/terminal.cpp src/pty_posix.cpp src/sidecar.cpp)
+add_library(lictor_core STATIC src/text.cpp src/hooks.cpp src/terminal.cpp src/pty_posix.cpp src/sidecar.cpp)
 target_include_directories(lictor_core PUBLIC include)
 target_link_libraries(lictor_core PUBLIC portus::portus util)
 target_compile_options(lictor_core PRIVATE -Wall -Wextra -Werror)

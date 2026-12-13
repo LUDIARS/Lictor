@@ -2,6 +2,7 @@
 // spec/plan/2026-12-13-cpp-migration.md). Two commands only:
 //   lictor-cpp wrap <cmd> [args...]   run <cmd> in a pty with the sidecar
 //   lictor-cpp cli <health|version|title|rename> [text]
+//   lictor-cpp cli <permission|notification|ask-question|send-file>-hook
 #include <atomic>
 #include <csignal>
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "lictor/hooks.hpp"
 #include "lictor/pty.hpp"
 #include "lictor/sidecar.hpp"
 #include "lictor/terminal.hpp"
@@ -109,6 +111,10 @@ int run_wrap(const std::vector<std::string>& argv) {
 }
 
 int run_cli(const std::vector<std::string>& args) {
+    // Hooks come first: they must not require LICTOR_PORT and always exit 0.
+    if (!args.empty()) {
+        if (const auto code = lictor::run_hook(args[0])) return *code;
+    }
     const char* port = std::getenv("LICTOR_PORT");
     if (!port || !*port) {
         std::fputs("lictor cli: LICTOR_PORT not set — this command must run under `lictor claude ...`\n", stderr);
