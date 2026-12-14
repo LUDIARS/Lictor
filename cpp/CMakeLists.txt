@@ -19,26 +19,52 @@ if(NOT TARGET portus::portus)
     add_subdirectory("${PORTUS_SOURCE_DIR}" portus EXCLUDE_FROM_ALL)
 endif()
 
-if(WIN32)
-    message(FATAL_ERROR "lictor_cpp prototype: ConPTY host not written yet (POSIX only)")
+# Windows builds the hooks, the cli and the sidecar; `wrap` needs the ConPTY
+# host (Phase 2) and says so at run time.
+set(LICTOR_CORE_SOURCES src/text.cpp src/js_json.cpp src/node_path.cpp src/platform.cpp src/hooks.cpp
+    src/file_hooks.cpp src/terminal.cpp src/sidecar.cpp)
+if(NOT WIN32)
+    list(APPEND LICTOR_CORE_SOURCES src/pty_posix.cpp)
 endif()
 
-add_library(lictor_core STATIC src/text.cpp src/js_json.cpp src/node_path.cpp src/hooks.cpp src/file_hooks.cpp src/terminal.cpp src/pty_posix.cpp src/sidecar.cpp)
+if(MSVC)
+    # /utf-8: the sources hold Japanese string literals.
+    set(LICTOR_WARNINGS /W4 /utf-8 /permissive- /EHsc /Zc:__cplusplus)
+    option(LICTOR_WERROR "Treat warnings as errors" OFF)
+    if(LICTOR_WERROR)
+        list(APPEND LICTOR_WARNINGS /WX)
+    endif()
+else()
+    set(LICTOR_WARNINGS -Wall -Wextra)
+    option(LICTOR_WERROR "Treat warnings as errors" ON)
+    if(LICTOR_WERROR)
+        list(APPEND LICTOR_WARNINGS -Werror)
+    endif()
+endif()
+
+add_library(lictor_core STATIC ${LICTOR_CORE_SOURCES})
 target_include_directories(lictor_core PUBLIC include)
-target_link_libraries(lictor_core PUBLIC portus::portus util)
-target_compile_options(lictor_core PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(lictor_core PUBLIC portus::portus)
+if(WIN32)
+    target_compile_definitions(lictor_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(lictor_core PUBLIC shell32 userenv)
+else()
+    target_link_libraries(lictor_core PUBLIC util)
+endif()
+target_compile_options(lictor_core PRIVATE ${LICTOR_WARNINGS})
 if(COMMAND lorica_harden_target)
     lorica_harden_target(lictor_core)
 endif()
 
 add_executable(lictor-cpp src/main.cpp)
 target_link_libraries(lictor-cpp PRIVATE lictor_core)
-target_compile_options(lictor-cpp PRIVATE -Wall -Wextra -Werror)
+target_compile_options(lictor-cpp PRIVATE ${LICTOR_WARNINGS})
 
 include(CTest)
 if(BUILD_TESTING)
     add_executable(lictor_tests tests/test_main.cpp)
     target_link_libraries(lictor_tests PRIVATE lictor_core)
+    target_compile_options(lictor_tests PRIVATE ${LICTOR_WARNINGS})
     add_test(NAME lictor_tests
              COMMAND lictor_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/sanitizer-cases.json
                      ${CMAKE_CURRENT_SOURCE_DIR}/tests/node-cases.json)

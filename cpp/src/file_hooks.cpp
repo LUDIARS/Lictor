@@ -7,13 +7,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <poll.h>
-#include <pwd.h>
 #include <sstream>
-#include <unistd.h>
 
 #include "lictor/js_json.hpp"
 #include "lictor/node_path.hpp"
+#include "lictor/platform.hpp"
 #include "lictor/text.hpp"
 #include "portus/json.hpp"
 
@@ -32,37 +30,31 @@ std::optional<std::string> trimmed_env(const EnvLookup& env, const char* key) {
     return t;
 }
 
-std::string current_dir() {
-    std::error_code ec;
-    const auto p = fs::current_path(ec);
-    return ec ? std::string(".") : p.string();
-}
-
-std::string home_dir() {
-    if (const char* h = std::getenv("HOME"); h && *h) return h;  // os.homedir()
-    if (const passwd* pw = ::getpwuid(::getuid()); pw && pw->pw_dir) return pw->pw_dir;
-    return "";
-}
+namespace np = node_path::native;
+using platform::current_dir;
+using platform::from_fs_path;
+using platform::home_dir;
+using platform::to_fs_path;
 
 bool exists(const std::string& p) {
     std::error_code ec;
-    return fs::exists(p, ec);
+    return fs::exists(to_fs_path(p), ec);
 }
 
 bool is_directory(const std::string& p) {
     std::error_code ec;
-    return fs::is_directory(p, ec);  // statSync follows links
+    return fs::is_directory(to_fs_path(p), ec);  // statSync follows links
 }
 
 void write_text_file(const std::string& path, const std::string& text) {
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    std::ofstream f(to_fs_path(path), std::ios::binary | std::ios::trunc);
     if (!f) throw std::runtime_error("open failed: " + path);
     f << text;
     if (!f) throw std::runtime_error("write failed: " + path);
 }
 
 std::optional<std::string> read_text_file(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(to_fs_path(path), std::ios::binary);
     if (!f) return std::nullopt;
     std::stringstream ss;
     ss << f.rdbuf();
@@ -127,8 +119,8 @@ bool is_mail_file(const std::string& name) {
 std::vector<std::string> mail_files(const std::string& dir) {
     std::vector<std::string> out;
     std::error_code ec;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string name = it->path().filename().string();
+    for (fs::directory_iterator it(to_fs_path(dir), ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = from_fs_path(it->path().filename());
         if (is_mail_file(name)) out.push_back(name);
     }
     std::sort(out.begin(), out.end());
@@ -137,22 +129,27 @@ std::vector<std::string> mail_files(const std::string& dir) {
 
 // path.relative based isInsideDirectory (src/session-dir.ts).
 bool is_inside_directory(const std::string& path, const std::string& parent, const std::string& cwd) {
-    const std::string rel = node_path::relative(cwd, parent, path);
-    return rel.empty() || (!node_path::is_absolute(rel) && rel != ".." && rel.rfind("../", 0) != 0);
+    const std::string rel = np::relative(cwd, parent, path);
+    const std::string up = std::string("..") + np::sep;
+    return rel.empty() || (!np::is_absolute(rel) && rel != ".." && rel.rfind(up, 0) != 0);
 }
 
+// realpathSync, falling back to path.resolve. fs::canonical resolves links
+// like realpath(3); on Windows Node's realpathSync (JS) keeps the drive
+// letter's case as given while canonical may not, which only matters for a
+// case-insensitive comparison that relative() does anyway.
 std::string real_path(const std::string& p, const std::string& cwd) {
     std::error_code ec;
-    const auto r = fs::canonical(p, ec);
-    return ec ? node_path::resolve(cwd, {p}) : r.string();
+    const auto r = fs::canonical(to_fs_path(p), ec);
+    return ec ? np::resolve(cwd, {p}) : from_fs_path(r);
 }
 
 std::optional<std::string> workspace_root_from_cwd(const std::string& start) {
     std::string dir = start;
     while (!dir.empty()) {
-        const std::string cand = node_path::join({dir, ".claude/hooks/harness-guard.mjs"});
-        if (exists(cand)) return node_path::dirname(node_path::dirname(node_path::dirname(cand)));
-        const std::string parent = node_path::dirname(dir);
+        const std::string cand = np::join({dir, ".claude/hooks/harness-guard.mjs"});
+        if (exists(cand)) return np::dirname(np::dirname(np::dirname(cand)));
+        const std::string parent = np::dirname(dir);
         if (parent == dir) break;
         dir = parent;
     }
@@ -184,10 +181,7 @@ std::optional<Mail> parse_mail(const std::string& raw) {
 }  // namespace
 
 EnvLookup process_env() {
-    return [](const char* key) -> std::optional<std::string> {
-        const char* v = std::getenv(key);
-        return v ? std::optional<std::string>(v) : std::nullopt;
-    };
+    return [](const char* key) -> std::optional<std::string> { return platform::getenv_utf8(key); };
 }
 
 std::optional<std::string> decode_state_dir_argument(const std::vector<std::string>& args) {
@@ -206,9 +200,9 @@ std::optional<std::string> decode_state_dir_argument(const std::vector<std::stri
 
 std::string resolve_active_repos_dir(const EnvLookup& env, const std::string& cwd) {
     if (auto v = trimmed_env(env, "LICTOR_ACTIVE_REPOS_DIR")) return *v;
-    if (auto v = trimmed_env(env, "CLAUDE_PROJECT_DIR")) return node_path::join({*v, ".claude", "state"});
-    if (auto v = trimmed_env(env, "LUDIARS_ROOT")) return node_path::join({*v, ".claude", "state"});
-    return node_path::join({cwd, ".claude", "state"});
+    if (auto v = trimmed_env(env, "CLAUDE_PROJECT_DIR")) return np::join({*v, ".claude", "state"});
+    if (auto v = trimmed_env(env, "LUDIARS_ROOT")) return np::join({*v, ".claude", "state"});
+    return np::join({cwd, ".claude", "state"});
 }
 
 void record_session_id_payload(const std::string& raw, const std::vector<std::string>& args, const EnvLookup& env,
@@ -232,12 +226,12 @@ void record_session_id_payload(const std::string& raw, const std::vector<std::st
     if (!lictor_id) return;
     const std::string state_dir = decode_state_dir_argument(args).value_or(resolve_active_repos_dir(env, cwd));
     std::error_code ec;
-    fs::create_directories(state_dir, ec);  // best-effort
-    write_text_file(node_path::join({state_dir, "claude-session-" + *lictor_id + ".txt"}), sid);
+    fs::create_directories(to_fs_path(state_dir), ec);  // best-effort
+    write_text_file(np::join({state_dir, "claude-session-" + *lictor_id + ".txt"}), sid);
     const std::string transcript = string_field("transcript_path", bad);
     if (bad) return;
     if (!transcript.empty()) {
-        write_text_file(node_path::join({state_dir, "claude-transcript-" + *lictor_id + ".txt"}), transcript);
+        write_text_file(np::join({state_dir, "claude-transcript-" + *lictor_id + ".txt"}), transcript);
     }
 }
 
@@ -247,15 +241,15 @@ std::optional<std::string> resolve_attach_dir(const EnvLookup& env, const std::s
         if ((candidate = trimmed_env(env, key))) break;
     }
     if (!candidate) candidate = workspace_root_from_cwd(cwd);
-    if (!candidate || !node_path::is_absolute(*candidate)) return std::nullopt;
+    if (!candidate || !np::is_absolute(*candidate)) return std::nullopt;
     const std::string proc_cwd = current_dir();
-    const std::string root = node_path::resolve(proc_cwd, {*candidate});
+    const std::string root = np::resolve(proc_cwd, {*candidate});
     if (!is_directory(root)) return std::nullopt;
-    if (is_inside_directory(root, node_path::resolve(proc_cwd, {home}), proc_cwd) ||
+    if (is_inside_directory(root, np::resolve(proc_cwd, {home}), proc_cwd) ||
         is_inside_directory(real_path(root, proc_cwd), real_path(home, proc_cwd), proc_cwd)) {
         return std::nullopt;
     }
-    return node_path::join({root, ".lictor", "attached"});
+    return np::join({root, ".lictor", "attached"});
 }
 
 std::optional<std::string> handle_deliver_hook(const std::string& event, const std::string& raw, const EnvLookup& env,
@@ -279,20 +273,20 @@ std::optional<std::string> handle_deliver_hook(const std::string& event, const s
     if (!sid) return std::nullopt;
     const auto dir = resolve_attach_dir(env, hook_cwd, home);
     if (!dir || !is_valid_claude_session_id(*sid)) return std::nullopt;
-    const std::string root = node_path::join({*dir, *sid});
-    const std::string inbox = node_path::join({root, "inbox"});
-    const std::string delivered = node_path::join({root, "delivered"});
+    const std::string root = np::join({*dir, *sid});
+    const std::string inbox = np::join({root, "inbox"});
+    const std::string delivered = np::join({root, "delivered"});
     if (!exists(inbox)) return std::nullopt;
 
     // takeMail: rename is the claim, so a concurrent hook never delivers twice.
     std::vector<Mail> items;
     double dropped = 0;
     for (const std::string& name : mail_files(inbox)) {
-        const std::string target = node_path::join({delivered, name});
+        const std::string target = np::join({delivered, name});
         std::error_code ec;
-        fs::create_directories(delivered, ec);
+        fs::create_directories(to_fs_path(delivered), ec);
         if (ec) continue;
-        fs::rename(node_path::join({inbox, name}), target, ec);
+        fs::rename(to_fs_path(np::join({inbox, name})), to_fs_path(target), ec);
         if (ec) continue;
         const auto text = read_text_file(target);
         if (!text) continue;
@@ -304,7 +298,7 @@ std::optional<std::string> handle_deliver_hook(const std::string& event, const s
     const auto kept = mail_files(delivered);
     for (std::size_t i = 0; i + 50 < kept.size(); ++i) {
         std::error_code ec;
-        fs::remove(node_path::join({delivered, kept[i]}), ec);
+        fs::remove(to_fs_path(np::join({delivered, kept[i]})), ec);
     }
     if (items.empty()) return std::nullopt;
 
@@ -325,18 +319,7 @@ std::optional<std::string> handle_deliver_hook(const std::string& event, const s
 int run_session_id_hook(const std::vector<std::string>& args) {
     try {
         // Read stdin for at most 2 s: a SessionStart hook must never hang the launch.
-        std::string raw;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-        char buf[8192];
-        for (;;) {
-            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
-            if (left <= 0) break;
-            pollfd p{STDIN_FILENO, POLLIN, 0};
-            if (::poll(&p, 1, static_cast<int>(left)) <= 0) break;
-            const ssize_t n = ::read(STDIN_FILENO, buf, sizeof buf);
-            if (n <= 0) break;
-            raw.append(buf, static_cast<std::size_t>(n));
-        }
+        const std::string raw = platform::read_stdin_for(std::chrono::seconds(2));
         record_session_id_payload(encode_utf8(decode_utf8_lossy(raw)), args, process_env(), current_dir());
     } catch (...) {
         // never block SessionStart
@@ -346,16 +329,12 @@ int run_session_id_hook(const std::vector<std::string>& args) {
 
 int run_deliver_hook(const std::vector<std::string>& args) {
     try {
-        std::string raw;
-        char buf[8192];
-        ssize_t n;
-        while ((n = ::read(STDIN_FILENO, buf, sizeof buf)) > 0) raw.append(buf, static_cast<std::size_t>(n));
+        bool too_large = false;
+        const std::string raw = platform::read_stdin_all(std::size_t{256} * 1024 * 1024, too_large);
         const auto out = handle_deliver_hook(args.empty() ? "" : args[0], encode_utf8(decode_utf8_lossy(raw)),
                                              process_env(), current_dir(), home_dir());
         if (out) {
-            const std::string line = *out + "\n";
-            std::fwrite(line.data(), 1, line.size(), stdout);
-            std::fflush(stdout);
+            platform::write_stdout(*out + "\n");
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "lictor attach-deliver: %s\n", e.what());

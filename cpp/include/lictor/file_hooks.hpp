@@ -3,7 +3,8 @@
 //   src/session-id-hook.ts      SessionStart: write claude-session / claude-transcript state
 //   src/attach/deliver-hook.ts  PostToolUse / UserPromptSubmit / SessionStart / Stop:
 //                               hand the bridge mailbox (inbox/) to the model
-// Both always exit 0. Paths follow node:path (POSIX only for now).
+// Both always exit 0. Paths follow node:path as Node picks it (win32 on
+// Windows, posix elsewhere), and all strings are UTF-8 (see platform.hpp).
 #include <functional>
 #include <optional>
 #include <string>

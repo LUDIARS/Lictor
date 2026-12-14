@@ -4,8 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <unistd.h>
 
+#include "lictor/platform.hpp"
 #include "portus/net.hpp"
 
 namespace lictor {
@@ -42,22 +42,6 @@ std::optional<int> loose_port(std::optional<double> port) { return strict_port(p
 // JSON.stringify drops keys whose value is undefined; copy only keys present.
 void copy_if_present(Json& out, const Json& in, std::string_view from, std::string to = "") {
     if (const Json* v = in.find(from)) out.set(to.empty() ? std::string(from) : to, *v);
-}
-
-std::string read_all_stdin(std::size_t cap, bool& too_large) {
-    std::string out;
-    char buf[8192];
-    too_large = false;
-    for (;;) {
-        const ssize_t n = ::read(STDIN_FILENO, buf, sizeof buf);
-        if (n <= 0) break;
-        if (out.size() + static_cast<std::size_t>(n) > cap) {
-            too_large = true;  // keep draining so the writer never sees EPIPE
-            continue;
-        }
-        out.append(buf, static_cast<std::size_t>(n));
-    }
-    return out;
 }
 
 // /[\\/]$/ , /(^|[\\/])\.\.([\\/]|$)/ , /^\/(?!\/)/ , /^[A-Za-z]:[\\/]/
@@ -232,9 +216,10 @@ std::optional<int> run_hook(std::string_view name) {
 
     try {
         bool too_large = false;
-        const std::string in = read_all_stdin(cap, too_large);
+        const std::string in = platform::read_stdin_all(cap, too_large);
         if (too_large) return 0;
-        const auto post = plan(in, js_number_from_env(std::getenv("LICTOR_PORT")));
+        const auto port_env = platform::getenv_utf8("LICTOR_PORT");
+        const auto post = plan(in, js_number_from_env(port_env ? port_env->c_str() : nullptr));
         if (!post) return 0;
         portus::FetchRequest req;
         req.method = "POST";
@@ -250,8 +235,7 @@ std::optional<int> run_hook(std::string_view name) {
         }
         if (name == "ask-question-hook" && read_disabled_flag(response)) {
             const std::string out = ask_question_deny_decision();
-            std::fwrite(out.data(), 1, out.size(), stdout);
-            std::fflush(stdout);
+            platform::write_stdout(out);
         }
     } catch (...) {
         // Hooks never block a tool call.

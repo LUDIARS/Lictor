@@ -13,7 +13,11 @@ namespace lictor {
 
 class Terminal {
 public:
-    explicit Terminal(int fd = 1) : fd_(fd) {}
+    using Sink = std::function<void(std::string_view)>;
+    // Writes to a CRT file descriptor (1 = Lictor's stdout).
+    explicit Terminal(int fd = 1);
+    // Writes through `sink` (tests capture the bytes this way).
+    explicit Terminal(Sink sink) : sink_(std::move(sink)) {}
     void write(std::string_view bytes);
     // src/osc.ts setTitle / resetTitle. The payload is sanitized here, so
     // callers cannot pass raw bytes through to the terminal.
@@ -21,12 +25,11 @@ public:
     void reset_title();
 
 private:
-    int fd_;
+    Sink sink_;
     std::mutex mu_;
 };
 
 using PtyWriter = std::function<void(std::string_view)>;
 
-bool write_all(int fd, std::string_view bytes);
 
 }  // namespace lictor

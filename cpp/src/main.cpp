@@ -4,29 +4,36 @@
 //   lictor-cpp cli <health|version|title|rename> [text]
 //   lictor-cpp cli <permission|notification|ask-question|send-file|session-id>-hook
 //   lictor-cpp cli attach-deliver <Event>
-#include <atomic>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <vector>
+
+#ifndef _WIN32
+#include <atomic>
+#include <csignal>
 #include <cstring>
 #include <poll.h>
-#include <string>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <thread>
 #include <unistd.h>
-#include <vector>
 
-#include "lictor/file_hooks.hpp"
-#include "lictor/hooks.hpp"
 #include "lictor/pty.hpp"
 #include "lictor/sidecar.hpp"
 #include "lictor/terminal.hpp"
 #include "portus/event_loop.hpp"
+#endif
+
+#include "lictor/file_hooks.hpp"
+#include "lictor/hooks.hpp"
+#include "lictor/platform.hpp"
 #include "portus/json.hpp"
 #include "portus/net.hpp"
 
 namespace {
+
+#ifndef _WIN32
 
 std::atomic<bool> g_resized{false};
 void on_winch(int) { g_resized = true; }
@@ -47,7 +54,7 @@ int run_wrap(const std::vector<std::string>& argv) {
     int master = -1;
     lictor::PtyWriter pty_writer = [&](std::string_view bytes) {
         std::lock_guard lock(pty_mu);
-        if (master >= 0) lictor::write_all(master, bytes);
+        if (master >= 0) lictor::platform::write_fd(master, bytes);
     };
 
     portus::LoopThread loop_thread;
@@ -111,6 +118,13 @@ int run_wrap(const std::vector<std::string>& argv) {
     if (raw) ::tcsetattr(STDIN_FILENO, TCSANOW, &saved);
     return code;
 }
+#else
+int run_wrap(const std::vector<std::string>&) {
+    // The ConPTY host is Phase 2; on Windows only the hooks and cli run natively.
+    std::fputs("lictor-cpp: wrap is not available on Windows yet (ConPTY host pending)\n", stderr);
+    return 2;
+}
+#endif
 
 int run_cli(const std::vector<std::string>& args) {
     // Hooks come first: they must not require LICTOR_PORT and always exit 0.
@@ -120,8 +134,9 @@ int run_cli(const std::vector<std::string>& args) {
         if (args[0] == "session-id-hook") return lictor::run_session_id_hook(rest);
         if (args[0] == "attach-deliver") return lictor::run_deliver_hook(rest);
     }
-    const char* port = std::getenv("LICTOR_PORT");
-    if (!port || !*port) {
+    const auto port_env = lictor::platform::getenv_utf8("LICTOR_PORT");
+    const std::string port = port_env.value_or("");
+    if (port.empty()) {
         std::fputs("lictor cli: LICTOR_PORT not set — this command must run under `lictor claude ...`\n", stderr);
         return 2;
     }
@@ -155,8 +170,7 @@ int run_cli(const std::vector<std::string>& args) {
     }
     try {
         const auto res = portus::fetch(base + path, req);
-        std::fwrite(res.body.data(), 1, res.body.size(), stdout);
-        std::fputc('\n', stdout);
+        lictor::platform::write_stdout(res.body + "\n");
         return res.ok() ? 0 : 1;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "lictor cli: sidecar unreachable: %s\n", e.what());
@@ -167,7 +181,8 @@ int run_cli(const std::vector<std::string>& args) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::vector<std::string> args(argv + 1, argv + argc);
+    lictor::platform::set_binary_stdio();
+    std::vector<std::string> args = lictor::platform::args_utf8(argc, argv);
     if (args.empty()) {
         std::fputs("usage: lictor-cpp wrap <cmd> [args...] | lictor-cpp cli <sub> [text]\n", stderr);
         return 2;

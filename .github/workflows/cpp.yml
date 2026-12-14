@@ -1,0 +1,151 @@
+# C++ 版 (cpp/) のビルドとテスト。 TS 版との差分テスト (hook-parity) まで回す。
+# - Portus / Lorica は commit で固定する (Portus の README どおりセットアップ済みパッケージとして使う)。
+# - Windows は OpenSSL を exe に静的リンクする (vcpkg x64-windows-static-md、 ビルド結果はキャッシュ)。
+name: cpp
+
+on:
+  push:
+    branches: [main]
+    paths: ['cpp/**', 'src/**', '.github/workflows/cpp.yml']
+  pull_request:
+    paths: ['cpp/**', 'src/**', '.github/workflows/cpp.yml']
+
+concurrency:
+  group: cpp-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PORTUS_REF: a3cf04637f5d0f5cb96d41ae541ef5d468af7fae
+  LORICA_REF: e4d363ac6d5ce7097f981d18b2e56c93e60c595d # v0.1.0
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/checkout@v4
+        with:
+          repository: LUDIARS/Portus
+          ref: ${{ env.PORTUS_REF }}
+          path: .ci/portus
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LUDIARS/Lorica
+          ref: ${{ env.LORICA_REF }}
+          path: .ci/lorica
+          persist-credentials: false
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev
+      # Portus の log/sink.cpp は ::augur を使うのに include が #ifdef _WIN32 の中にあり、
+      # Linux でビルドできない。 Portus 側で直るまで include を外へ出して使う。
+      - name: Patch Portus (Linux include)
+        run: |
+          f=.ci/portus/cpp/src/log/sink.cpp
+          if ! sed -n '1,6p' "$f" | grep -q contract_runtime; then
+            sed -i -e '/augur-inject:import:53706b6e/d' -e '/augur-inject:contract-predicate:76e58816/d' "$f"
+            sed -i '0,/#include <system_error>/s//#include <system_error>\n#include "augur\/contract_runtime.hpp"\n#include "utf8_path.contract.hpp"/' "$f"
+          fi
+      - name: Install Lorica
+        run: |
+          cmake -S .ci/lorica -B lorica-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build lorica-build --config Release
+          cmake --install lorica-build --config Release --prefix "${{ runner.temp }}/lorica"
+      - name: Configure
+        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Use HTTPS for github git deps
+        run: |
+          git config --global url."https://github.com/".insteadOf "git+ssh://git@github.com/"
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - name: Build TS (for the parity run)
+        run: |
+          cd lib/vestigium && npm install --ignore-scripts && npm run build && cd ../..
+          npm ci
+          npm run build
+      - name: Hook parity (TS vs C++)
+        run: node cpp/tests/hook-parity.mjs build/lictor-cpp
+
+  windows:
+    runs-on: windows-latest
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\.ci\vcpkg-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/checkout@v4
+        with:
+          repository: LUDIARS/Portus
+          ref: ${{ env.PORTUS_REF }}
+          path: .ci/portus
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LUDIARS/Lorica
+          ref: ${{ env.LORICA_REF }}
+          path: .ci/lorica
+          persist-credentials: false
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: .ci/vcpkg-cache
+          key: vcpkg-openssl-x64-windows-static-md-${{ env.ImageOS }}-${{ env.ImageVersion }}
+          restore-keys: vcpkg-openssl-x64-windows-static-md-${{ env.ImageOS }}-
+      - name: Install OpenSSL (static)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:x64-windows-static-md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "OPENSSL_ROOT=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static-md" | Out-File -Append $env:GITHUB_ENV
+      - name: Install Lorica
+        run: |
+          cmake -S .ci/lorica -B lorica-build
+          cmake --build lorica-build --config Release
+          cmake --install lorica-build --config Release --prefix "${{ runner.temp }}/lorica"
+      - name: Configure
+        run: cmake -S cpp -B build "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica" "-DOPENSSL_ROOT_DIR=${{ env.OPENSSL_ROOT }}" -DOPENSSL_USE_STATIC_LIBS=ON
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      # OpenSSL が静的に入っていること (libssl / libcrypto の DLL に依存しない) を確かめる
+      - name: Check no OpenSSL DLL dependency
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          $deps = & $dumpbin.FullName /dependents build\Release\lictor-cpp.exe
+          $deps
+          if ($deps -match 'libssl|libcrypto') { Write-Error "lictor-cpp.exe depends on an OpenSSL DLL"; exit 1 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Use HTTPS for github git deps
+        run: |
+          git config --global url."https://github.com/".insteadOf "git+ssh://git@github.com/"
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - name: Build TS (for the parity run)
+        shell: bash
+        run: |
+          cd lib/vestigium && npm install --ignore-scripts && npm run build && cd ../..
+          npm ci
+          npm run build
+      - name: Hook parity (TS vs C++)
+        env:
+          LICTOR_PARITY_TMP: ${{ runner.temp }}
+        run: node cpp/tests/hook-parity.mjs build/Release/lictor-cpp.exe

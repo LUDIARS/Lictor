@@ -195,14 +195,18 @@ const fileCases = [
   { hook: "attach-deliver", args: () => ["Stop"], env: { LUDIARS_ROOT: "relative/root" }, setup: twoMails, stdin: JSON.stringify({ session_id: SID }) },
 ];
 
+// The attach mailbox refuses a workspace inside the home directory, and on
+// Windows os.tmpdir() is under the profile: point LICTOR_PARITY_TMP elsewhere
+// (CI uses the runner temp dir) so the deliver cases exercise real delivery.
+const tmpBase = process.env.LICTOR_PARITY_TMP || tmpdir();
 let withOutput = 0;
 let withStateFiles = 0;
 const val = (v, ws) => (typeof v === "function" ? v(ws) : v);
 for (const [i, c] of fileCases.entries()) {
   const results = [];
   for (const impl of ["ts", "cpp"]) {
-    const ws = mkdtempSync(join(tmpdir(), `lictor-parity-${impl}-`));
-    const neutral = mkdtempSync(join(tmpdir(), "lictor-parity-cwd-"));
+    const ws = mkdtempSync(join(tmpBase, `lictor-parity-${impl}-`));
+    const neutral = mkdtempSync(join(tmpBase, "lictor-parity-cwd-"));
     c.setup?.(ws);
     const args = ["cli", c.hook, ...(c.args?.(ws) ?? [])];
     const extra = { env: val(c.env, ws) ?? {}, cwd: c.cwdIsWs ? ws : neutral };
@@ -222,6 +226,10 @@ for (const [i, c] of fileCases.entries()) {
 }
 
 server.close();
+if (withOutput === 0 || withStateFiles === 0) {
+  failures++;
+  console.log(`FAIL  file cases never delivered mail or wrote state (temp base ${tmpBase} inside home?)`);
+}
 const total = cases.length + fileCases.length;
 console.log(`file cases: ${withOutput} produced stdout, ${withStateFiles} wrote state files`);
 console.log(`${total} cases, ${failures} failures, ${known} known divergences`);

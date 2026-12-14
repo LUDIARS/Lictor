@@ -2,7 +2,7 @@
 
 - 日付: 2026-12-13
 - 状態: Phase 1 (hook 7 つのうち 6 つを移植済み。既定は TS 版のまま)
-- 試作: [`cpp/`](../../cpp/README.md) (POSIX のみ。`npm` / `bin/lictor.mjs` には繋いでいない)
+- 試作: [`cpp/`](../../cpp/README.md) (`wrap` は POSIX のみ、 hook と `cli` は Windows 向けにも書いた。`npm` / `bin/lictor.mjs` には繋いでいない)
 
 ## 1. 結論
 
@@ -29,6 +29,15 @@ WebSocket / JSON / ファイル追従) と **Lorica** (堅牢化) があり、Li
 - 「UI は Os、Gn は使わなかったので不要」 の指示は、 Lictor のどこを指すか確認中
   (Lictor 自身は UI を持たず、 Genius は `/v1/runtime/model-effort` の前段で Cc が使うだけ)。
   確認が取れるまで、 その部分は削らない。
+
+### 決まったこと (2026-12-14)
+
+- Windows の hook 用 exe は **OpenSSL を静的リンクする** (案 A)。 Portus は変えない。
+  CI は vcpkg の `openssl:x64-windows-static-md` を使い、 exe が OpenSSL の DLL に依存しないことを
+  `dumpbin /dependents` で確かめる。
+- Windows のパス処理は **`path.win32` を Node から移植し、 Node の出力と突き合わせる** (手順 1)。
+  その上で UTF-8 の入出力 (env / argv / ファイル名 / stdin・stdout) を Windows 向けに直し、
+  Windows の CI を足す (手順 2)。
 
 ## 2. 現状の規模
 
@@ -110,6 +119,12 @@ transcript 解析では使わない)。
    「gyp からのビルド禁止」 は Linux では守れていない (`--ignore-scripts` で入れると `pty.node` が無く、
    `tests/wrap-env.test.ts` と `tests/codex-transport.test.ts` が読み込みで落ちる)。 C++ 化すれば
    forkpty で済むので解消する。
+10. **Windows の大文字小文字**: `path.win32.relative` は `toLowerCase` で比べる。 C++ では Node から
+    生成した表 (`cpp/src/js_lower_table.inc`、 Unicode 17.0、 1,487 文字) で同じ変換をし、 cased な
+    文字のあるブロックを全部突き合わせた。 Node を上げて Unicode が変わったら表を作り直す。
+11. **Windows の realpath**: TS の `realpathSync` (JS 実装) は渡した綴りの大文字小文字を保ち、
+    C++ の `fs::canonical` は実際の綴りを返す。 使うのは 「ワークスペースがホームの中か」 の判定だけで、
+    両側を同じ関数に通したうえ `relative` が大文字小文字を無視するので、 結果は変わらない。
 
 ## 6. 移行の段階
 
@@ -163,12 +178,20 @@ TS 版を動かしたまま外側から置き換える。sidecar の HTTP API �
   - `js_json`: `JSON.stringify` と同じバイト列を出す (Portus の `dump()` は `\b` `\f`・DEL・数値の書式
     (`0.1` → `0.10000000000000001`)・配列添字のキーの順序が違う)。 hook の stdout や、 TS 版と同じ
     ファイルを書く所で使う。
-  - `node_path`: `node:path` の posix 版。 **Windows 版 (`path.win32`: ドライブ、 UNC、 `\`) は未実装** で、
-    これが無いと `session-id-hook` と `attach-deliver` は Windows で使えない。
-- Windows で使うには、 Windows 向けの `lictor-cpp` が要る。 hook は pty を使わないので ConPTY
-  を待たずにビルドできるが、 Portus は OpenSSL を必須にしているため、 hook の exe にも OpenSSL
-  の DLL が付いてくる。 loopback の http しか使わないので、 Portus に OpenSSL 無しの構成を
-  足すか、 hook だけ小さな loopback クライアントにするかを Phase 0 で決める。
+  - `node_path`: `node:path` の posix 版と win32 版 (ドライブ、 ドライブ相対、 UNC、 `\\.\` `\\?\`、
+    予約デバイス名、 ドライブごとの cwd `=C:`)。 win32 版は Node 22 の `lib/path.js` を行ごとに移した。
+    hook は `node_path::native` を使い、 Windows では win32、 それ以外は posix になる (Node と同じ)。
+  - `platform`: Windows で UTF-8 を保つための層。 env は `GetEnvironmentVariableW`、 引数は
+    `GetCommandLineW`、 ファイル名は `fs::path` をワイド文字で作る、 stdin / stdout はバイナリモード。
+    narrow の CRT は ANSI コードページを通すので、 日本語のユーザー名やパスが壊れる。
+    `session-id-hook` の 2 秒の stdin 待ちは、 Windows では読み取りスレッド + 期限付きの待ちにした。
+- Windows 対応の状態 (2026-12-14):
+  - `path.win32` の突き合わせ: isAbsolute / normalize / dirname / resolve / relative / join を
+    Node の出力 (cwd とドライブごとの cwd を固定) と比べて全一致。 `toLowerCase` も cased な文字のある
+    ブロック全体で一致。 単体テストは合計 600 チェック。
+  - Windows 向けのコンパイル: mingw-w64 (GCC 13) の `-Wall -Wextra -Werror` で全ファイルの構文検査が通る。
+    MSVC での実ビルドとテストは CI (`.github/workflows/cpp.yml` の `windows`) で行う。
+  - `lictor-cpp wrap` は Windows ではまだ使えない (ConPTY は Phase 2)。 起動すると理由を出して終わる。
 
 ## 7. 決めてほしいこと
 
@@ -179,7 +202,8 @@ TS 版を動かしたまま外側から置き換える。sidecar の HTTP API �
 3. **進め方**: Phase 0 → Phase 1 (フックだけ先に C++) から始めて良いか。
 4. **local-agent** を移植するか、切り出すか。
 5. Portus の修正 (§5-5) を Portus 側の PR として出して良いか (このセッションは Portus に
-   書き込み権限が無い。追加すれば出せる)。
+   書き込み権限が無い。追加すれば出せる)。 それまで Lictor の CI (`cpp.yml` の `linux`) は、
+   取得した Portus の `sink.cpp` の include を外へ出してからビルドする。
 
 ## 8. 試作の再現手順
 
@@ -193,6 +217,12 @@ cmake --build build/lictor && ctest --test-dir build/lictor --output-on-failure
 # fixture の再生成 (TS 側の挙動が変わったとき)
 npx tsx cpp/tests/gen-sanitizer-fixtures.ts
 node cpp/tests/gen-node-fixtures.mjs
-# hook の差分テスト (TS 版は dist を使う)
+node cpp/tests/gen-lower-table.mjs     # Node (Unicode) を上げたとき
+# hook の差分テスト (TS 版は dist を使う)。 Windows では一時フォルダがホームの中にあるので
+# LICTOR_PARITY_TMP にホームの外を指定する。
 npm run build && node cpp/tests/hook-parity.mjs build/lictor/lictor-cpp
 ```
+
+Windows (MSVC) は `.github/workflows/cpp.yml` の `windows` と同じ手順: vcpkg で
+`openssl:x64-windows-static-md` を入れ、 `-DOPENSSL_ROOT_DIR=<vcpkg>/installed/x64-windows-static-md
+-DOPENSSL_USE_STATIC_LIBS=ON` で configure する。
