@@ -189,8 +189,12 @@ TS 版を動かしたまま外側から置き換える。sidecar の HTTP API �
   - `path.win32` の突き合わせ: isAbsolute / normalize / dirname / resolve / relative / join を
     Node の出力 (cwd とドライブごとの cwd を固定) と比べて全一致。 `toLowerCase` も cased な文字のある
     ブロック全体で一致。 単体テストは合計 600 チェック。
-  - Windows 向けのコンパイル: mingw-w64 (GCC 13) の `-Wall -Wextra -Werror` で全ファイルの構文検査が通る。
-    MSVC での実ビルドとテストは CI (`.github/workflows/cpp.yml` の `windows`) で行う。
+  - Windows (MSVC) の実ビルド: CI (`.github/workflows/cpp.yml` の `windows`) で Lorica + Portus + lictor-cpp が
+    ビルドでき、 単体テストと hook の差分テスト (TS 版と C++ 版を Windows 上で比べる。 50 件、 失敗 0、
+    既知の差 4 件は Linux と同じ) が通った。 exe は OpenSSL の DLL に依存しない (静的リンクを確認)。
+  - 配布で残ること: CRT は動的 (`/MD`) なので、 exe は `MSVCP140.dll` / `VCRUNTIME140*.dll`
+    (VC++ 再頒布パッケージ) に依存する。 1 ファイルで配るなら CRT も静的 (`/MT`、 vcpkg は
+    `x64-windows-static`) にする (§7)。
   - `lictor-cpp wrap` は Windows ではまだ使えない (ConPTY は Phase 2)。 起動すると理由を出して終わる。
 
 ## 7. 決めてほしいこと
@@ -204,6 +208,8 @@ TS 版を動かしたまま外側から置き換える。sidecar の HTTP API �
 5. Portus の修正 (§5-5) を Portus 側の PR として出して良いか (このセッションは Portus に
    書き込み権限が無い。追加すれば出せる)。 それまで Lictor の CI (`cpp.yml` の `linux`) は、
    取得した Portus の `sink.cpp` の include を外へ出してからビルドする。
+6. **Windows の CRT**: exe を 1 ファイルで配るために CRT も静的リンク (`/MT`) にするか、
+   VC++ 再頒布パッケージ (多くの環境に既にある) を前提にするか。
 
 ## 8. 試作の再現手順
 
