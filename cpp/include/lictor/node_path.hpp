@@ -1,0 +1,54 @@
+#pragma once
+// node:path semantics, so file names come out exactly as the TS side builds
+// them. The functions directly in node_path are path.posix; node_path::win32
+// is path.win32 (drive letters, UNC, device paths, '\\' and '/').
+// node_path::native picks the one Node would use on this platform.
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace lictor::node_path {
+
+bool is_absolute(std::string_view p);
+std::string normalize(std::string_view p);
+std::string join(const std::vector<std::string>& parts);
+// path.resolve(...parts) with process.cwd() given explicitly.
+std::string resolve(const std::string& cwd, const std::vector<std::string>& parts);
+std::string dirname(std::string_view p);
+std::string relative(const std::string& cwd, const std::string& from, const std::string& to);
+
+// path.win32. resolve/relative take process.cwd() explicitly, and the
+// per-drive cwd Node reads from process.env["=C:"] through drive_cwd
+// (return "" when unset).
+using DriveCwdLookup = std::function<std::string(const std::string&)>;
+namespace win32 {
+bool is_absolute(std::string_view p);
+std::string normalize(std::string_view p);
+std::string join(const std::vector<std::string>& parts);
+std::string resolve(const std::string& cwd, const std::vector<std::string>& parts, const DriveCwdLookup& drive_cwd = {});
+std::string dirname(std::string_view p);
+std::string relative(const std::string& cwd, const std::string& from, const std::string& to,
+                     const DriveCwdLookup& drive_cwd = {});
+// String.prototype.toLowerCase as far as relative() needs it (exposed for tests).
+std::string js_to_lower(std::string_view s);
+}  // namespace win32
+
+// node:path as Node picks it on this platform: win32 on Windows (with the
+// per-drive cwd read from the real environment), posix elsewhere.
+namespace native {
+#ifdef _WIN32
+inline constexpr char sep = '\\';
+#else
+inline constexpr char sep = '/';
+#endif
+bool is_absolute(std::string_view p);
+std::string normalize(std::string_view p);
+std::string join(const std::vector<std::string>& parts);
+std::string resolve(const std::string& cwd, const std::vector<std::string>& parts);
+std::string dirname(std::string_view p);
+std::string relative(const std::string& cwd, const std::string& from, const std::string& to);
+}  // namespace native
+
+}  // namespace lictor::node_path

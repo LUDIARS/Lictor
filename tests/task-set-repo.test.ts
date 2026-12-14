@@ -13,8 +13,10 @@ test("parses the registration command the Cc gate suggests", () => {
   // Cc registrationCommand の出力をシェルが語に分けたもの。
   const words = ["--repo", "E:/Document/Ars/.wt-Castra-raw-network", "--branch", "fix/harness-raw-network-script", "--desc", "作業内容"];
   const parsed = parseTaskSetArgs(words, "C:/elsewhere");
+  // Windows ではドライブ付きの絶対パスとしてそのまま、POSIX では cwd 基準で解決される。
   assert.deepEqual(parsed, { ok: true, payload: {
-    repo: resolve("E:/Document/Ars/.wt-Castra-raw-network"), branch: "fix/harness-raw-network-script", desc: "作業内容" } });
+    repo: resolve("C:/elsewhere", "E:/Document/Ars/.wt-Castra-raw-network"),
+    branch: "fix/harness-raw-network-script", desc: "作業内容" } });
 });
 
 test("resolves a relative --repo against the caller's cwd", () => {

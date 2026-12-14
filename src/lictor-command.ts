@@ -37,3 +37,16 @@ export function resolveLictorBin(moduleUrl: string = import.meta.url): string | 
 export function currentLictorCommand(): string {
   return buildLictorCommand(process.execPath, resolveLictorBin());
 }
+
+/**
+ * `LICTOR_NATIVE_HOOKS` (C++ 版 lictor-cpp の絶対パス) から hook の前置きを作る。
+ * 未設定・ファイルが無いときは null (= 全 hook を TS 版で動かす。 既定)。
+ */
+export function resolveNativeHookCommand(
+  value: string | undefined = process.env.LICTOR_NATIVE_HOOKS,
+  exists: (path: string) => boolean = existsSync,
+): string | null {
+  const path = value?.trim();
+  if (!path || !exists(path)) return null;
+  return quoteForHookShell(path);
+}

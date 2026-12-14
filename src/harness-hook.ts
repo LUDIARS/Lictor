@@ -33,6 +33,18 @@ export interface LictorHookSettings {
   };
 }
 
+/**
+ * C++ 版 (`cpp/src/hooks.cpp`) へ移植済みで、 TS 版との差分テスト
+ * (`cpp/tests/hook-parity.mjs`) を通っている hook。 増やすときは差分テストも足す。
+ */
+export const NATIVE_HOOKS: ReadonlySet<string> = new Set([
+  "permission-hook",
+  "ask-question-hook",
+  "notification-hook",
+  "send-file-hook",
+  "session-id-hook",
+]);
+
 const GUARD_REL = join(".claude", "hooks", "harness-guard.mjs");
 
 /**
@@ -61,8 +73,15 @@ export function buildLictorHookSettings(
   // hook から Lictor 自身を呼ぶ前置き。 wrap.ts は実行中の node + bin の絶対パスを渡す
   // (PATH に lictor が無い拠点でも hook が動くように。 lictor-command.ts)。
   lictorCommand = "lictor",
+  // C++ 版 (cpp/) の実行ファイルを指す前置き。 非 null のときだけ、 移植済みの
+  // NATIVE_HOOKS を C++ 版で起動する (spec/plan/2026-12-13-cpp-migration.md Phase 1)。
+  nativeHookCommand: string | null = null,
 ): LictorHookSettings {
-  const cli = (args: string): string => `${lictorCommand} cli ${args}`;
+  const cli = (args: string): string => {
+    const name = args.split(" ", 1)[0];
+    const prefix = nativeHookCommand && NATIVE_HOOKS.has(name) ? nativeHookCommand : lictorCommand;
+    return `${prefix} cli ${args}`;
+  };
   const preToolUse: HookMatcher[] = [
     {
       // 自動許可モードでは無害な読み取りを遅延通知できるよう、Read/Glob/Grep も含める。
