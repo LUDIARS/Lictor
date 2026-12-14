@@ -1,11 +1,12 @@
 // Parity + sidecar tests for the C++ prototype. No framework: ctest runs this
 // binary and a non-zero exit fails the build.
+#include <algorithm>
 #include <cstdio>
-#include <fcntl.h>
 #include <fstream>
 #include <sstream>
+#include <mutex>
 #include <string>
-#include <unistd.h>
+#include <utility>
 
 #include "lictor/js_json.hpp"
 #include "lictor/node_path.hpp"
@@ -110,6 +111,58 @@ void node_cases(const char* path) {
         for (const auto& p : c.items()[0].items()) parts.push_back(p.as_string());
         eq(np::join(parts), c.items()[1].as_string(), "join");
     }
+    {
+        // path.win32 with a pinned Windows cwd and per-drive cwd env.
+        namespace w = lictor::node_path::win32;
+        const auto& win = cases.at("win32");
+        const std::string cwd = win.at("cwd").as_string();
+        const auto& drive = win.at("driveCwd");
+        const lictor::node_path::DriveCwdLookup drive_cwd = [&](const std::string& key) {
+            return drive.find(key) ? drive.at(key).as_string() : std::string();
+        };
+        auto strs = [](const portus::Json& arr) {
+            std::vector<std::string> out;
+            for (const auto& p : arr.items()) out.push_back(p.as_string());
+            return out;
+        };
+        for (const auto& c : win.at("isAbsolute").items())
+            check(w::is_absolute(c.items()[0].as_string()) == c.items()[1].as_bool(),
+                  "win32 isAbsolute " + c.items()[0].as_string());
+        for (const auto& c : win.at("normalize").items())
+            eq(w::normalize(c.items()[0].as_string()), c.items()[1].as_string(), "win32 normalize " + c.items()[0].as_string());
+        for (const auto& c : win.at("dirname").items())
+            eq(w::dirname(c.items()[0].as_string()), c.items()[1].as_string(), "win32 dirname " + c.items()[0].as_string());
+        for (const auto& c : win.at("resolve").items()) {
+            const auto parts = strs(c.items()[0]);
+            std::string label;
+            for (const auto& p : parts) label += "[" + p + "]";
+            eq(w::resolve(cwd, parts, drive_cwd), c.items()[1].as_string(), "win32 resolve " + label);
+        }
+        for (const auto& c : win.at("relative").items())
+            eq(w::relative(cwd, c.items()[0].as_string(), c.items()[1].as_string(), drive_cwd), c.items()[2].as_string(),
+               "win32 relative " + c.items()[0].as_string() + " -> " + c.items()[1].as_string());
+        for (const auto& c : win.at("join").items()) {
+            const auto parts = strs(c.items()[0]);
+            std::string label;
+            for (const auto& p : parts) label += "[" + p + "]";
+            eq(w::join(parts), c.items()[1].as_string(), "win32 join " + label);
+        }
+        for (const auto& c : win.at("lower").items()) {
+            const auto got = lictor::decode_utf8_lossy(w::js_to_lower(c.items()[0].as_string()));
+            const auto want = lictor::decode_utf8_lossy(c.items()[1].as_string());
+            std::string diff;
+            for (std::size_t k = 0; k < std::max(got.size(), want.size()); ++k) {
+                const char32_t g = k < got.size() ? got[k] : 0, wt = k < want.size() ? want[k] : 0;
+                if (g != wt) {
+                    char buf[48];
+                    std::snprintf(buf, sizeof buf, " @%zu got U+%04X want U+%04X", k, unsigned(g), unsigned(wt));
+                    diff = buf;
+                    break;
+                }
+            }
+            check(diff.empty(), "win32 toLowerCase" + diff);
+        }
+    }
     for (const auto& c : cases.at("number").items())
         eq(lictor::js_number_to_string(c.items()[0].as_number()), c.items()[1].as_string(), "number");
     for (const auto& c : cases.at("quote").items())
@@ -121,21 +174,18 @@ void node_cases(const char* path) {
        R"({"1":6,"2":2,"10":4,"b":1,"a":3,"01":5})", "index keys first");
 }
 
-std::string drain(int fd) {
-    std::string out;
-    char buf[4096];
-    ssize_t n;
-    while ((n = ::read(fd, buf, sizeof buf)) > 0) out.append(buf, static_cast<std::size_t>(n));
-    return out;
-}
-
 void sidecar_routes() {
-    int pipefd[2];
-    if (::pipe(pipefd) != 0) return check(false, "pipe");
-    ::fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
-    lictor::Terminal terminal(pipefd[1]);
-
     std::mutex mu;
+    std::string screen;
+    lictor::Terminal terminal([&](std::string_view b) {
+        std::lock_guard lock(mu);
+        screen.append(b);
+    });
+    auto drain = [&] {
+        std::lock_guard lock(mu);
+        return std::exchange(screen, {});
+    };
+
     std::string typed;
     portus::LoopThread loop_thread;
 
@@ -174,7 +224,7 @@ void sidecar_routes() {
 
     auto r = post("/v1/title", R"({"text":"evil\u001b]0;x\u0007 title"})");
     check(r.status == 200, "title 200");
-    check(drain(pipefd[0]) == "\x1b]0;evil]0;x title\x07", "title is sanitized before OSC");
+    check(drain() == "\x1b]0;evil]0;x title\x07", "title is sanitized before OSC");
 
     check(post("/v1/title", R"({"nope":1})").status == 400, "title without text is 400");
     check(post("/v1/title", "{not json").status == 400, "invalid JSON is 400");
@@ -204,8 +254,6 @@ void sidecar_routes() {
           "loopback predicate");
 
     loop_thread.loop().dispatch_sync([&] { sidecar.close(); });
-    ::close(pipefd[0]);
-    ::close(pipefd[1]);
 }
 
 }  // namespace
