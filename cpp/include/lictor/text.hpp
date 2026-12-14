@@ -18,6 +18,9 @@ inline constexpr std::size_t kMaxRenameUnits = 200;
 std::u32string decode_utf8_lossy(std::string_view bytes);
 std::string encode_utf8(std::u32string_view text);
 
+// String.prototype.trim on UTF-8 text.
+std::string js_trim_utf8(std::string_view text);
+
 std::string sanitize_title(std::string_view text);
 std::string sanitize_rename_arg(std::string_view text);
 std::string sanitize_key_seq(std::string_view text);

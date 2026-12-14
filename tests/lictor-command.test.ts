@@ -60,7 +60,7 @@ test("resolveNativeHookCommand: 未設定・存在しないパスは null (既�
   );
 });
 
-test("buildLictorHookSettings: native 前置きは移植済み hook だけに使い、 session-id-hook は TS のまま", () => {
+test("buildLictorHookSettings: native 前置きは移植済み hook だけに使う", () => {
   const prefix = '"C:/node.exe" "D:/LUDIARS/Lictor/bin/lictor.mjs"';
   const native = '"D:/LUDIARS/Lictor/cpp/lictor-cpp.exe"';
   const s = buildLictorHookSettings(null, "D:\\LUDIARS\\.claude\\state", prefix, native);
@@ -72,6 +72,13 @@ test("buildLictorHookSettings: native 前置きは移植済み hook だけに使
     const name = command.split(" cli ")[1]!.split(" ")[0]!;
     assert.ok(command.startsWith(`${NATIVE_HOOKS.has(name) ? native : prefix} cli `), command);
   }
-  assert.ok(commands.some((command) => command.startsWith(`${prefix} cli session-id-hook `)));
-  assert.equal(commands.filter((command) => command.startsWith(`${native} cli `)).length, 4);
+  // session-id-hook は state dir の引数をそのまま C++ 版へ渡す。
+  assert.ok(commands.some((command) => command.startsWith(`${native} cli session-id-hook --state-dir-b64 `)));
+  assert.equal(commands.filter((command) => command.startsWith(`${native} cli `)).length, NATIVE_HOOKS.size);
+  // 既定 (native 無し) では全部 TS 版。
+  const plain = buildLictorHookSettings(null, "D:\\state", prefix);
+  const plainCommands = [
+    ...plain.hooks.PreToolUse, ...plain.hooks.PostToolUse, ...plain.hooks.SessionStart, ...plain.hooks.Notification,
+  ].flatMap((m) => m.hooks.map((h) => h.command));
+  for (const command of plainCommands) assert.ok(command.startsWith(`${prefix} cli `), command);
 });

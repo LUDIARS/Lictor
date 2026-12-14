@@ -2,7 +2,10 @@
 // from the C++ prototype with the same stdin and LICTOR_PORT, against one fake
 // sidecar, and compare what reached the sidecar, stdout and the exit code.
 //   npm run build && node cpp/tests/hook-parity.mjs <path to lictor-cpp>
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -68,17 +71,21 @@ const cases = [
   { hook: "send-file-hook", stdin: JSON.stringify({ tool_name: "SendUserFile", tool_input: [] }) },
 ];
 
-function run(cmd, args, c) {
+const SCRUBBED_ENV = ["LICTOR_PORT", "LICTOR_SESSION_ID", "LICTOR_ACTIVE_REPOS_DIR", "CLAUDE_PROJECT_DIR", "LUDIARS_ROOT",
+  "CONCORDIA_WORKSPACE_ROOT", "EXCUBITOR_ARS_ROOT", "ARS_ROOT", "LICTOR_PID", "CLAUDE_CODE_SESSION_ID"];
+
+function run(cmd, args, c, extra = {}) {
   received = [];
   disabled = Boolean(c.disabled);
   const env = { ...process.env };
-  delete env.LICTOR_PORT;
+  for (const key of SCRUBBED_ENV) delete env[key];
   const p = c.port === undefined ? port : c.port;
   if (p !== null) env.LICTOR_PORT = p;
+  Object.assign(env, extra.env ?? {});
   return new Promise((resolve) => {
     // spawn (not spawnSync): the fake sidecar runs in this same process.
     import("node:child_process").then(({ spawn }) => {
-      const child = spawn(cmd, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(cmd, args, { env, cwd: extra.cwd, stdio: ["pipe", "pipe", "pipe"] });
       let stdout = "";
       child.stdout.on("data", (d) => (stdout += d));
       child.stdin.on("error", () => {});
@@ -120,6 +127,102 @@ for (const [i, c] of cases.entries()) {
     console.log(`FAIL  #${i} ${c.hook}\n  ts : ${JSON.stringify(ts)}\n  cpp: ${JSON.stringify(cpp)}`);
   }
 }
+// ---- hooks that write files: each implementation gets its own identical workspace ----
+
+function snapshot(dir) {
+  const out = {};
+  const walk = (rel) => {
+    for (const name of readdirSync(join(dir, rel)).sort()) {
+      const r = rel ? `${rel}/${name}` : name;
+      if (statSync(join(dir, r)).isDirectory()) {
+        out[`${r}/`] = "<dir>";
+        walk(r);
+      } else {
+        out[r] = readFileSync(join(dir, r), "utf8");
+      }
+    }
+  };
+  walk("");
+  return out;
+}
+
+const b64 = (s) => Buffer.from(s, "utf8").toString("base64url");
+const SID = "0f1e2d3c-aaaa-4bbb-8ccc-123456789abc";
+const mail = (text, extra = {}) => JSON.stringify({ text, source: "concordia", received_at: "2026-12-14T00:00:00.000Z", ...extra }, null, 2);
+function mailbox(ws, files, delivered = 0) {
+  const root = join(ws, ".lictor", "attached", SID);
+  mkdirSync(join(root, "inbox"), { recursive: true });
+  mkdirSync(join(root, "delivered"), { recursive: true });
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(root, "inbox", name), body);
+  for (let i = 0; i < delivered; i++) writeFileSync(join(root, "delivered", `${String(1700000000000 + i)}-1-${i}.json`), mail(`old ${i}`));
+}
+const twoMails = (ws) => mailbox(ws, {
+  "1765670400000-10-1.json": mail("一件目\n本文", { dropped_before: 3 }),
+  "1765670400001-10-2.json": mail("second \u0007 ctrl", { source: null }),
+  "1765670400002-10-3.json": "{broken",
+  "1765670400003-10-4.json": JSON.stringify({ text: 1, received_at: "x" }),
+  "note.txt": "not a mail",
+}, 52);
+const sessionInput = (sid, transcript) => JSON.stringify({ session_id: sid, transcript_path: transcript, hook_event_name: "SessionStart" });
+
+const fileCases = [
+  { hook: "session-id-hook", args: (ws) => ["--state-dir-b64", b64(join(ws, "state dir"))], env: { LICTOR_SESSION_ID: " lictor-1 " },
+    stdin: sessionInput("  abc  ", " /t/x.jsonl ") },
+  { hook: "session-id-hook", env: (ws) => ({ LICTOR_SESSION_ID: "lictor-1", LICTOR_ACTIVE_REPOS_DIR: join(ws, "ar") }), stdin: sessionInput("abc", "") },
+  { hook: "session-id-hook", env: (ws) => ({ LICTOR_SESSION_ID: "lictor-1", CLAUDE_PROJECT_DIR: ws, LUDIARS_ROOT: "/nonexistent" }), stdin: sessionInput("abc", "/t.jsonl") },
+  { hook: "session-id-hook", env: (ws) => ({ LICTOR_SESSION_ID: "lictor-1", LUDIARS_ROOT: ws }), stdin: sessionInput("abc", null) },
+  { hook: "session-id-hook", cwdIsWs: true, env: { LICTOR_SESSION_ID: "lictor-1" }, stdin: sessionInput("abc", "/t.jsonl") },
+  { hook: "session-id-hook", args: (ws) => ["--state-dir-b64", "a+b"], env: (ws) => ({ LICTOR_SESSION_ID: "lictor-1", LUDIARS_ROOT: ws }), stdin: sessionInput("abc", "/t") },
+  { hook: "session-id-hook", env: (ws) => ({ LICTOR_SESSION_ID: "lictor-1", LUDIARS_ROOT: ws }), stdin: JSON.stringify({ session_id: 42 }) },
+  { hook: "session-id-hook", env: (ws) => ({ LICTOR_SESSION_ID: "lictor-1", LUDIARS_ROOT: ws }), stdin: JSON.stringify({ session_id: "abc", transcript_path: 7 }) },
+  { hook: "session-id-hook", env: (ws) => ({ LUDIARS_ROOT: ws }), stdin: sessionInput("abc", "/t") },
+  { hook: "session-id-hook", env: (ws) => ({ LICTOR_SESSION_ID: "lictor-1", LUDIARS_ROOT: ws }), stdin: "null" },
+  { hook: "session-id-hook", env: (ws) => ({ LICTOR_SESSION_ID: "lictor-1", LUDIARS_ROOT: ws }), stdin: "{oops" },
+  { hook: "attach-deliver", args: () => ["PostToolUse"], env: (ws) => ({ LUDIARS_ROOT: ws }), setup: twoMails, stdin: JSON.stringify({ session_id: SID }) },
+  { hook: "attach-deliver", args: () => ["Stop"], env: (ws) => ({ LUDIARS_ROOT: ws }), setup: twoMails, stdin: JSON.stringify({ session_id: SID }) },
+  { hook: "attach-deliver", args: () => ["UserPromptSubmit"], env: (ws) => ({ ARS_ROOT: ws, CLAUDE_CODE_SESSION_ID: ` ${SID} ` }), setup: twoMails, stdin: "" },
+  { hook: "attach-deliver", args: () => ["PreToolUse"], env: (ws) => ({ LUDIARS_ROOT: ws }), setup: twoMails, stdin: JSON.stringify({ session_id: SID }) },
+  { hook: "attach-deliver", args: () => ["Stop"], env: (ws) => ({ LUDIARS_ROOT: ws, LICTOR_PID: "123" }), setup: twoMails, stdin: JSON.stringify({ session_id: SID }) },
+  { hook: "attach-deliver", args: () => ["Stop"], env: (ws) => ({ LUDIARS_ROOT: ws, CLAUDE_CODE_SESSION_ID: SID }), setup: twoMails, stdin: "null" },
+  { hook: "attach-deliver", args: () => ["Stop"], env: (ws) => ({ LUDIARS_ROOT: ws }), setup: twoMails, stdin: JSON.stringify({ session_id: "../escape" }) },
+  { hook: "attach-deliver", args: () => ["PostToolUse"], env: (ws) => ({ LUDIARS_ROOT: ws }), setup: (ws) => mailbox(ws, {}, 3), stdin: JSON.stringify({ session_id: SID }) },
+  { hook: "attach-deliver", args: () => ["SessionStart"], env: {}, setup: (ws) => {
+      twoMails(ws);
+      mkdirSync(join(ws, ".claude", "hooks"), { recursive: true });
+      writeFileSync(join(ws, ".claude", "hooks", "harness-guard.mjs"), "");
+      mkdirSync(join(ws, "repo", "deep"), { recursive: true });
+    }, stdin: (ws) => JSON.stringify({ session_id: SID, cwd: join(ws, "repo", "deep") }) },
+  { hook: "attach-deliver", args: () => ["Stop"], env: { LUDIARS_ROOT: "relative/root" }, setup: twoMails, stdin: JSON.stringify({ session_id: SID }) },
+];
+
+let withOutput = 0;
+let withStateFiles = 0;
+const val = (v, ws) => (typeof v === "function" ? v(ws) : v);
+for (const [i, c] of fileCases.entries()) {
+  const results = [];
+  for (const impl of ["ts", "cpp"]) {
+    const ws = mkdtempSync(join(tmpdir(), `lictor-parity-${impl}-`));
+    const neutral = mkdtempSync(join(tmpdir(), "lictor-parity-cwd-"));
+    c.setup?.(ws);
+    const args = ["cli", c.hook, ...(c.args?.(ws) ?? [])];
+    const extra = { env: val(c.env, ws) ?? {}, cwd: c.cwdIsWs ? ws : neutral };
+    const caseIo = { ...c, stdin: val(c.stdin, ws) };
+    const r = impl === "ts" ? await run(process.execPath, [tsCli, ...args], caseIo, extra) : await run(cppBin, args, caseIo, extra);
+    results.push({ code: r.code, stdout: r.stdout, files: snapshot(ws) });
+    rmSync(ws, { recursive: true, force: true });
+    rmSync(neutral, { recursive: true, force: true });
+  }
+  const [ts, cpp] = results;
+  if (ts.stdout) withOutput++;
+  if (Object.keys(ts.files).some((k) => /claude-(session|transcript)-/.test(k))) withStateFiles++;
+  if (!isDeepStrictEqual(ts, cpp)) {
+    failures++;
+    console.log(`FAIL  file #${i} ${c.hook}\n  ts : ${JSON.stringify(ts).slice(0, 1500)}\n  cpp: ${JSON.stringify(cpp).slice(0, 1500)}`);
+  }
+}
+
 server.close();
-console.log(`${cases.length} cases, ${failures} failures, ${known} known divergences`);
+const total = cases.length + fileCases.length;
+console.log(`file cases: ${withOutput} produced stdout, ${withStateFiles} wrote state files`);
+console.log(`${total} cases, ${failures} failures, ${known} known divergences`);
 process.exit(failures === 0 ? 0 : 1);

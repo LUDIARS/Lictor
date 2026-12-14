@@ -42,6 +42,7 @@ export const NATIVE_HOOKS: ReadonlySet<string> = new Set([
   "ask-question-hook",
   "notification-hook",
   "send-file-hook",
+  "session-id-hook",
 ]);
 
 const GUARD_REL = join(".claude", "hooks", "harness-guard.mjs");

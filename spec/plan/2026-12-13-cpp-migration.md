@@ -1,7 +1,7 @@
 # Lictor の C++ 化 — 調査結果と移行計画
 
 - 日付: 2026-12-13
-- 状態: Phase 1 着手 (4 hook を移植済み。既定は TS 版のまま)
+- 状態: Phase 1 (hook 7 つのうち 6 つを移植済み。既定は TS 版のまま)
 - 試作: [`cpp/`](../../cpp/README.md) (POSIX のみ。`npm` / `bin/lictor.mjs` には繋いでいない)
 
 ## 1. 結論
@@ -136,19 +136,35 @@ TS 版を動かしたまま外側から置き換える。sidecar の HTTP API �
 
 ### Phase 1 の進み具合
 
-| hook | 状態 | 差分テスト |
-|---|---|---|
-| `permission-hook` (ほぼ全ツール呼び出し) | C++ 版あり | 一致 (U+FFFD の既知差 1 件) |
-| `ask-question-hook` (deny 応答を含む) | C++ 版あり | 一致 (TS が exit 1 になる既知差 1 件) |
-| `notification-hook` | C++ 版あり | 一致 (TS が exit 1 になる既知差 2 件) |
-| `send-file-hook` (64 KiB 上限、 絶対パス判定、 10 件上限) | C++ 版あり | 一致 |
-| `session-id-hook` `attach-hook` `attach-deliver` | 未着手 (ファイル書き込み・プロセス起動を含む) | — |
+| hook | 起動する頻度 | 状態 | 差分テスト |
+|---|---|---|---|
+| `permission-hook` | ほぼ全ツール呼び出し | C++ 版あり | 一致 (U+FFFD の既知差 1 件) |
+| `attach-deliver <Event>` | 利用者の設定で全セッションの全ツール呼び出し (PostToolUse `.*`) | C++ 版あり | 一致 (郵便受けの移動・50 件の間引き・Stop の block 応答を含む) |
+| `ask-question-hook` | AskUserQuestion | C++ 版あり | 一致 (TS が exit 1 になる既知差 1 件) |
+| `notification-hook` | 入力待ちで止まったとき | C++ 版あり | 一致 (TS が exit 1 になる既知差 2 件) |
+| `send-file-hook` | SendUserFile | C++ 版あり | 一致 |
+| `session-id-hook` | 起動・`/clear`・resume・compact | C++ 版あり | 一致 (state dir の解決 4 通り、 書き込みの順序) |
+| `attach-hook` | SessionStart | 移さない (Phase 2 へ) | — |
 
-- 切り替え: `LICTOR_NATIVE_HOOKS` に `lictor-cpp` の絶対パスを入れたときだけ、 上の 4 つを
-  C++ 版で起動する (`src/harness-hook.ts` の `NATIVE_HOOKS`)。 未設定なら今までどおり。
-- 差分テスト: `cpp/tests/hook-parity.mjs` が同じ stdin と `LICTOR_PORT` で両方を起動し、 偽の
-  sidecar に届いた要求・stdout・終了コードを比べる (29 件)。
-- 起動時間: `permission-hook` 1 回あたり Node 版 平均 57 ms → C++ 版 3 ms (Linux、 20 回平均)。
+- `attach-hook` は TS 版の `lictor attach` (headless sidecar) を起こして登録ファイルを待つ処理なので、
+  sidecar を C++ にする Phase 2 で一緒に移す。
+- 切り替え: `LICTOR_NATIVE_HOOKS` に `lictor-cpp` の絶対パスを入れたときだけ、 Lictor が注入する
+  5 つ (`src/harness-hook.ts` の `NATIVE_HOOKS`) を C++ 版で起動する。 未設定なら今までどおり。
+  `attach-deliver` は利用者の settings.json に直接書く hook なので、 そこでコマンドを
+  `lictor-cpp cli attach-deliver <Event>` に書き換えれば切り替わる。
+- 差分テスト: `cpp/tests/hook-parity.mjs` が同じ stdin・env・作業フォルダで両方を起動し、 偽の sidecar に
+  届いた要求、 stdout、 終了コード、 実行後のフォルダの中身 (ファイル名と内容) を比べる (50 件。
+  ファイル系 21 件のうち stdout を出すもの 4 件、 state ファイルを書くもの 7 件)。
+- 単体の突き合わせ: `node:path` (posix の normalize / join / resolve / dirname / relative)、
+  `Number#toString`、 `JSON.stringify` を Node から生成した期待値 (`cpp/tests/node-cases.json`) と比べる。
+- 起動時間 (Linux、 20 回平均): `permission-hook` 57 ms → 3 ms、 `attach-deliver` 26 ms → 3 ms、
+  `session-id-hook` 31 ms → 2 ms。
+- 移植で足した部品:
+  - `js_json`: `JSON.stringify` と同じバイト列を出す (Portus の `dump()` は `\b` `\f`・DEL・数値の書式
+    (`0.1` → `0.10000000000000001`)・配列添字のキーの順序が違う)。 hook の stdout や、 TS 版と同じ
+    ファイルを書く所で使う。
+  - `node_path`: `node:path` の posix 版。 **Windows 版 (`path.win32`: ドライブ、 UNC、 `\`) は未実装** で、
+    これが無いと `session-id-hook` と `attach-deliver` は Windows で使えない。
 - Windows で使うには、 Windows 向けの `lictor-cpp` が要る。 hook は pty を使わないので ConPTY
   を待たずにビルドできるが、 Portus は OpenSSL を必須にしているため、 hook の exe にも OpenSSL
   の DLL が付いてくる。 loopback の http しか使わないので、 Portus に OpenSSL 無しの構成を
@@ -176,6 +192,7 @@ cmake -S cpp -B build/lictor -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<pre
 cmake --build build/lictor && ctest --test-dir build/lictor --output-on-failure
 # fixture の再生成 (TS 側の挙動が変わったとき)
 npx tsx cpp/tests/gen-sanitizer-fixtures.ts
+node cpp/tests/gen-node-fixtures.mjs
 # hook の差分テスト (TS 版は dist を使う)
 npm run build && node cpp/tests/hook-parity.mjs build/lictor/lictor-cpp
 ```

@@ -23,7 +23,7 @@ if(WIN32)
     message(FATAL_ERROR "lictor_cpp prototype: ConPTY host not written yet (POSIX only)")
 endif()
 
-add_library(lictor_core STATIC src/text.cpp src/hooks.cpp src/terminal.cpp src/pty_posix.cpp src/sidecar.cpp)
+add_library(lictor_core STATIC src/text.cpp src/js_json.cpp src/node_path.cpp src/hooks.cpp src/file_hooks.cpp src/terminal.cpp src/pty_posix.cpp src/sidecar.cpp)
 target_include_directories(lictor_core PUBLIC include)
 target_link_libraries(lictor_core PUBLIC portus::portus util)
 target_compile_options(lictor_core PRIVATE -Wall -Wextra -Werror)
@@ -40,5 +40,6 @@ if(BUILD_TESTING)
     add_executable(lictor_tests tests/test_main.cpp)
     target_link_libraries(lictor_tests PRIVATE lictor_core)
     add_test(NAME lictor_tests
-             COMMAND lictor_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/sanitizer-cases.json)
+             COMMAND lictor_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/sanitizer-cases.json
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/node-cases.json)
 endif()

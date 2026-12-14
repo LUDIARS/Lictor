@@ -7,6 +7,8 @@
 #include <string>
 #include <unistd.h>
 
+#include "lictor/js_json.hpp"
+#include "lictor/node_path.hpp"
 #include "lictor/sidecar.hpp"
 #include "lictor/terminal.hpp"
 #include "lictor/text.hpp"
@@ -79,6 +81,44 @@ void parity_cases(const char* path) {
             check(slash.has_value() && *slash == base64_decode(c.at("slash").as_string()), tag + " slash");
         }
     }
+}
+
+portus::Json load_json(const char* path) {
+    std::ifstream f(path);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return portus::Json::parse(ss.str());
+}
+
+void node_cases(const char* path) {
+    namespace np = lictor::node_path;
+    const auto cases = load_json(path);
+    auto eq = [](const std::string& got, const std::string& want, const std::string& what) {
+        check(got == want, what + ": got [" + got + "] want [" + want + "]");
+    };
+    for (const auto& c : cases.at("normalize").items())
+        eq(np::normalize(c.items()[0].as_string()), c.items()[1].as_string(), "normalize " + c.items()[0].as_string());
+    for (const auto& c : cases.at("dirname").items())
+        eq(np::dirname(c.items()[0].as_string()), c.items()[1].as_string(), "dirname " + c.items()[0].as_string());
+    for (const auto& c : cases.at("resolve").items())
+        eq(np::resolve("/cwd/sub", {c.items()[0].as_string()}), c.items()[1].as_string(), "resolve " + c.items()[0].as_string());
+    for (const auto& c : cases.at("relative").items())
+        eq(np::relative("/cwd", c.items()[0].as_string(), c.items()[1].as_string()), c.items()[2].as_string(),
+           "relative " + c.items()[0].as_string() + " -> " + c.items()[1].as_string());
+    for (const auto& c : cases.at("join").items()) {
+        std::vector<std::string> parts;
+        for (const auto& p : c.items()[0].items()) parts.push_back(p.as_string());
+        eq(np::join(parts), c.items()[1].as_string(), "join");
+    }
+    for (const auto& c : cases.at("number").items())
+        eq(lictor::js_number_to_string(c.items()[0].as_number()), c.items()[1].as_string(), "number");
+    for (const auto& c : cases.at("quote").items())
+        eq(lictor::js_quote(c.items()[0].as_string()), c.items()[1].as_string(), "quote");
+    for (const auto& c : cases.at("stringify").items())
+        eq(lictor::js_stringify(c.items()[0], static_cast<int>(c.items()[1].as_number())), c.items()[2].as_string(), "stringify");
+    // Array-index keys move to the front in ascending order, as in a JS object.
+    eq(lictor::js_stringify(portus::Json::parse(R"({"b":1,"2":2,"a":3,"10":4,"01":5,"1":6})")),
+       R"({"1":6,"2":2,"10":4,"b":1,"a":3,"01":5})", "index keys first");
 }
 
 std::string drain(int fd) {
@@ -171,11 +211,12 @@ void sidecar_routes() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::fputs("usage: lictor_tests <sanitizer-cases.json>\n", stderr);
+    if (argc < 3) {
+        std::fputs("usage: lictor_tests <sanitizer-cases.json> <node-cases.json>\n", stderr);
         return 2;
     }
     parity_cases(argv[1]);
+    node_cases(argv[2]);
     sidecar_routes();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

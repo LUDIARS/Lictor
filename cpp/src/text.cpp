@@ -125,6 +125,8 @@ std::string encode_utf8(std::u32string_view text) {
     return out;
 }
 
+std::string js_trim_utf8(std::string_view text) { return encode_utf8(js_trim(decode_utf8_lossy(text))); }
+
 std::string sanitize_title(std::string_view text) {
     const auto stripped = strip_c0_del(decode_utf8_lossy(text));
     return encode_utf8(slice_utf16(stripped, kMaxTitleUnits));
