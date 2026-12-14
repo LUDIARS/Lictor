@@ -33,7 +33,8 @@ WebSocket / JSON / ファイル追従) と **Lorica** (堅牢化) があり、Li
 ### 決まったこと (2026-12-14)
 
 - Windows の hook 用 exe は **OpenSSL を静的リンクする** (案 A)。 Portus は変えない。
-  CI は vcpkg の `openssl:x64-windows-static-md` を使い、 exe が OpenSSL の DLL に依存しないことを
+  C++ ランタイムも静的 (`/MT`) にし、 exe 1 つで配れるようにする。
+  CI は vcpkg の `openssl:x64-windows-static` を使い、 exe が OpenSSL の DLL に依存しないことを
   `dumpbin /dependents` で確かめる。
 - Windows のパス処理は **`path.win32` を Node から移植し、 Node の出力と突き合わせる** (手順 1)。
   その上で UTF-8 の入出力 (env / argv / ファイル名 / stdin・stdout) を Windows 向けに直し、
@@ -104,9 +105,9 @@ transcript 解析では使わない)。
    pty の出力転送・stdin 転送・sidecar のワーカーが別スレッドになるため、端末と pty master の
    それぞれに mutex を置いた。これを外すと OSC や `/rename ...\r` の途中に別の書き込みが
    挟まり得る。移植の全体で守る規則にする。
-5. **Portus の Linux ビルドが main で壊れている**: `cpp/src/log/sink.cpp` で、Augur が注入した
-   `#include` が `#ifdef _WIN32` の中にあり、使う側は外にある。試作では手元の写しを直して
-   ビルドした。Portus 側の修正が先に要る (Phase 0)。
+5. **Portus の Linux ビルド** (解決済み): `cpp/src/log/sink.cpp` で、Augur が注入した `#include` が
+   `#ifdef _WIN32` の中にあった。Portus #6 (0c68522) で直り、Lictor の CI はこのコミットに固定して
+   パッチ無しでビルドする。
 6. **JSON の孤立サロゲート** (差分テストで確認): `"\ud83d"` のような単独のエスケープを、
    `JSON.parse` はそのまま保ち、 Portus の `Json::parse` は U+FFFD にする。 hook が sidecar へ
    送る観測値の 1 文字が置き換わるだけで、 判断には使っていないので許容する。
@@ -192,9 +193,8 @@ TS 版を動かしたまま外側から置き換える。sidecar の HTTP API �
   - Windows (MSVC) の実ビルド: CI (`.github/workflows/cpp.yml` の `windows`) で Lorica + Portus + lictor-cpp が
     ビルドでき、 単体テストと hook の差分テスト (TS 版と C++ 版を Windows 上で比べる。 50 件、 失敗 0、
     既知の差 4 件は Linux と同じ) が通った。 exe は OpenSSL の DLL に依存しない (静的リンクを確認)。
-  - 配布で残ること: CRT は動的 (`/MD`) なので、 exe は `MSVCP140.dll` / `VCRUNTIME140*.dll`
-    (VC++ 再頒布パッケージ) に依存する。 1 ファイルで配るなら CRT も静的 (`/MT`、 vcpkg は
-    `x64-windows-static`) にする (§7)。
+  - CRT も静的リンク (`/MT`) にした (2026-12-14 決定)。 exe は 1 ファイルで動き、 VC++ 再頒布パッケージも
+    OpenSSL の DLL も要らない。 CI は `dumpbin /dependents` でどちらの DLL にも依存しないことを確かめる。
   - `lictor-cpp wrap` は Windows ではまだ使えない (ConPTY は Phase 2)。 起動すると理由を出して終わる。
 
 ## 7. 決めてほしいこと
@@ -205,11 +205,6 @@ TS 版を動かしたまま外側から置き換える。sidecar の HTTP API �
 2. **配布**: Canalis と同じく GitHub Release の tag + sha256 固定で配るか。
 3. **進め方**: Phase 0 → Phase 1 (フックだけ先に C++) から始めて良いか。
 4. **local-agent** を移植するか、切り出すか。
-5. Portus の修正 (§5-5) を Portus 側の PR として出して良いか (このセッションは Portus に
-   書き込み権限が無い。追加すれば出せる)。 それまで Lictor の CI (`cpp.yml` の `linux`) は、
-   取得した Portus の `sink.cpp` の include を外へ出してからビルドする。
-6. **Windows の CRT**: exe を 1 ファイルで配るために CRT も静的リンク (`/MT`) にするか、
-   VC++ 再頒布パッケージ (多くの環境に既にある) を前提にするか。
 
 ## 8. 試作の再現手順
 
@@ -217,7 +212,7 @@ TS 版を動かしたまま外側から置き換える。sidecar の HTTP API �
 # Lorica を入れる
 cmake -S <Lorica> -B build/lorica -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=<prefix> -DBUILD_TESTING=OFF
 cmake --build build/lorica && cmake --install build/lorica
-# Portus cpp/ (§5-5 の修正が入ったもの) を指して試作をビルド
+# Portus cpp/ (0c68522 以降) を指して試作をビルド
 cmake -S cpp -B build/lictor -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<prefix> -DPORTUS_SOURCE_DIR=<Portus>/cpp
 cmake --build build/lictor && ctest --test-dir build/lictor --output-on-failure
 # fixture の再生成 (TS 側の挙動が変わったとき)
@@ -230,5 +225,6 @@ npm run build && node cpp/tests/hook-parity.mjs build/lictor/lictor-cpp
 ```
 
 Windows (MSVC) は `.github/workflows/cpp.yml` の `windows` と同じ手順: vcpkg で
-`openssl:x64-windows-static-md` を入れ、 `-DOPENSSL_ROOT_DIR=<vcpkg>/installed/x64-windows-static-md
--DOPENSSL_USE_STATIC_LIBS=ON` で configure する。
+`openssl:x64-windows-static` を入れ、 Lorica を `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` でビルドし、
+`-DOPENSSL_ROOT_DIR=<vcpkg>/installed/x64-windows-static -DOPENSSL_USE_STATIC_LIBS=ON` で configure する
+(lictor-cpp は既定で `/MT`、 `-DLICTOR_STATIC_CRT=OFF` で `/MD`)。

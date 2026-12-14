@@ -22,4 +22,4 @@ C++ 化の調査用の試作。計画と結果は [spec/plan/2026-12-13-cpp-migr
 | `tests/gen-sanitizer-fixtures.ts` | `tests/sanitizer-cases.json` を TS 実装から生成 | — |
 
 ビルド手順は計画書 §8。Portus と Lorica が必要。 CI は `.github/workflows/cpp.yml` (Linux と Windows / MSVC。
-Windows は OpenSSL を静的リンク)。 Windows では hook と `cli` が動き、 `wrap` は ConPTY の実装待ち。
+Windows は OpenSSL と C++ ランタイムを静的リンク)。 Windows では hook と `cli` が動き、 `wrap` は ConPTY の実装待ち。

@@ -7,6 +7,17 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Windows: link the C++ runtime statically (/MT) so lictor-cpp.exe runs as a
+# single file without the VC++ redistributable. Set before Portus is added so
+# every static library in the link uses the same runtime; Lorica and OpenSSL
+# must be built the same way (CI: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded,
+# vcpkg triplet x64-windows-static).
+option(LICTOR_STATIC_CRT "MSVC: link the C++ runtime statically" ON)
+if(MSVC AND LICTOR_STATIC_CRT)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    set(OPENSSL_MSVC_STATIC_RT ON)
+endif()
+
 # Portus (LUDIARS/Portus cpp/) supplies the event loop, HTTP server, fetch,
 # WebSocket client and JSON. Lorica comes in through Portus' find_package.
 set(PORTUS_SOURCE_DIR "" CACHE PATH "LUDIARS/Portus cpp/ checkout")

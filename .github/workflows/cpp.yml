@@ -1,6 +1,7 @@
 # C++ 版 (cpp/) のビルドとテスト。 TS 版との差分テスト (hook-parity) まで回す。
 # - Portus / Lorica は commit で固定する (Portus の README どおりセットアップ済みパッケージとして使う)。
-# - Windows は OpenSSL を exe に静的リンクする (vcpkg x64-windows-static-md、 ビルド結果はキャッシュ)。
+# - Windows は OpenSSL と C++ ランタイムを exe に静的リンクする (vcpkg x64-windows-static、 /MT)。
+#   exe 1 つで動き、 VC++ 再頒布パッケージも OpenSSL の DLL も要らない。
 name: cpp
 
 on:
@@ -18,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  PORTUS_REF: a3cf04637f5d0f5cb96d41ae541ef5d468af7fae
+  PORTUS_REF: 0c685221b45284adc28409f7d01e3c82251f614a # Linux build fix (Portus #6)
   LORICA_REF: e4d363ac6d5ce7097f981d18b2e56c93e60c595d # v0.1.0
 
 jobs:
@@ -42,15 +43,6 @@ jobs:
           persist-credentials: false
       - name: Install build tools
         run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev
-      # Portus の log/sink.cpp は ::augur を使うのに include が #ifdef _WIN32 の中にあり、
-      # Linux でビルドできない。 Portus 側で直るまで include を外へ出して使う。
-      - name: Patch Portus (Linux include)
-        run: |
-          f=.ci/portus/cpp/src/log/sink.cpp
-          if ! sed -n '1,6p' "$f" | grep -q contract_runtime; then
-            sed -i -e '/augur-inject:import:53706b6e/d' -e '/augur-inject:contract-predicate:76e58816/d' "$f"
-            sed -i '0,/#include <system_error>/s//#include <system_error>\n#include "augur\/contract_runtime.hpp"\n#include "utf8_path.contract.hpp"/' "$f"
-          fi
       - name: Install Lorica
         run: |
           cmake -S .ci/lorica -B lorica-build -DCMAKE_BUILD_TYPE=Release
@@ -102,18 +94,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .ci/vcpkg-cache
-          key: vcpkg-openssl-x64-windows-static-md-${{ env.ImageOS }}-${{ env.ImageVersion }}
-          restore-keys: vcpkg-openssl-x64-windows-static-md-${{ env.ImageOS }}-
+          key: vcpkg-openssl-x64-windows-static-${{ env.ImageOS }}-${{ env.ImageVersion }}
+          restore-keys: vcpkg-openssl-x64-windows-static-${{ env.ImageOS }}-
       - name: Install OpenSSL (static)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
-          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:x64-windows-static-md
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:x64-windows-static
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "OPENSSL_ROOT=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static-md" | Out-File -Append $env:GITHUB_ENV
+          "OPENSSL_ROOT=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static" | Out-File -Append $env:GITHUB_ENV
       - name: Install Lorica
         run: |
-          cmake -S .ci/lorica -B lorica-build
+          cmake -S .ci/lorica -B lorica-build -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           cmake --build lorica-build --config Release
           cmake --install lorica-build --config Release --prefix "${{ runner.temp }}/lorica"
       - name: Configure
@@ -122,8 +114,8 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
-      # OpenSSL が静的に入っていること (libssl / libcrypto の DLL に依存しない) を確かめる
-      - name: Check no OpenSSL DLL dependency
+      # OpenSSL と C++ ランタイムが静的に入っていること (それらの DLL に依存しない) を確かめる
+      - name: Check no OpenSSL / VC++ runtime DLL dependency
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
@@ -131,6 +123,7 @@ jobs:
           $deps = & $dumpbin.FullName /dependents build\Release\lictor-cpp.exe
           $deps
           if ($deps -match 'libssl|libcrypto') { Write-Error "lictor-cpp.exe depends on an OpenSSL DLL"; exit 1 }
+          if ($deps -match 'MSVCP\d+|VCRUNTIME\d+|api-ms-win-crt-') { Write-Error "lictor-cpp.exe depends on the VC++ runtime DLLs"; exit 1 }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
