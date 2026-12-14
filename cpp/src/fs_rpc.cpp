@@ -76,11 +76,13 @@ bool is_dir_path(const std::string& p) {
 // readFileSync(p): the bytes, or Node's error message.
 std::expected<std::string, std::string> read_file(const std::string& p) {
 #ifdef _WIN32
-    std::FILE* f = _wfopen(platform::to_fs_path(p).c_str(), L"rb");
+    std::FILE* f = nullptr;
+    const errno_t open_err = _wfopen_s(&f, platform::to_fs_path(p).c_str(), L"rb");
+    if (!f) return std::unexpected(node_fs_message(open_err, "open", p));
 #else
     std::FILE* f = std::fopen(p.c_str(), "rb");
-#endif
     if (!f) return std::unexpected(node_fs_message(errno, "open", p));
+#endif
     if (is_dir_path(p)) {
         std::fclose(f);
         return std::unexpected(node_fs_message(EISDIR, "read", std::nullopt));

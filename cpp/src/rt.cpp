@@ -201,9 +201,19 @@ std::string iso_from_ms(std::int64_t ms) {
 }
 
 std::optional<std::int64_t> parse_iso_ms(const std::string& s) {
+    // YYYY-MM-DDTHH:MM:SS, digits only (no sscanf: MSVC rejects it as unsafe).
+    if (s.size() < 19) return std::nullopt;
+    const auto num = [&](std::size_t at, std::size_t len, int& out) {
+        out = 0;
+        for (std::size_t k = at; k < at + len; ++k) {
+            if (s[k] < '0' || s[k] > '9') return false;
+            out = out * 10 + (s[k] - '0');
+        }
+        return true;
+    };
     int y = 0, mo = 0, d = 0, h = 0, mi = 0, sec = 0;
-    int consumed = 0;
-    if (std::sscanf(s.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d%n", &y, &mo, &d, &h, &mi, &sec, &consumed) != 6 || consumed != 19)
+    if (!num(0, 4, y) || s[4] != '-' || !num(5, 2, mo) || s[7] != '-' || !num(8, 2, d) || s[10] != 'T' ||
+        !num(11, 2, h) || s[13] != ':' || !num(14, 2, mi) || s[16] != ':' || !num(17, 2, sec))
         return std::nullopt;
     std::size_t i = 19;
     int ms = 0;
