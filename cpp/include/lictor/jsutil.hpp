@@ -89,6 +89,8 @@ std::optional<bool> bool_field(const Json& obj, std::string_view key);
 // obj[key] if it is a plain object
 const Json* obj_field(const Json& obj, std::string_view key);
 const Json* arr_field(const Json& obj, std::string_view key);
+// String(v) / `${v}` for a JSON value (arrays join with ",", objects -> "[object Object]").
+std::string to_string(const Json& v);
 // truthiness in JS terms
 bool truthy(const Json& v);
 inline bool is_record(const Json& v) { return v.is_object(); }

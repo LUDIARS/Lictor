@@ -13,6 +13,7 @@
 // timers, child-process readers) take the lock with rt::JsScope / rt::spawn.
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -77,6 +78,9 @@ std::int64_t now_ms();
 // new Date().toISOString()
 std::string iso_now();
 std::string iso_from_ms(std::int64_t ms);
+// Date.parse for the ISO forms Lictor writes ("YYYY-MM-DDTHH:MM:SS[.sss]Z"
+// and "+HH:MM" offsets). nullopt where Date.parse would give NaN.
+std::optional<std::int64_t> parse_iso_ms(const std::string& s);
 
 // A one-shot result that other code settles later (a Promise with external
 // resolve). get() blocks, releasing the js lock while it waits.
@@ -145,6 +149,19 @@ auto async(F fn) -> Deferred<decltype(fn())> {
     });
     return d;
 }
+
+// Runs posted tasks one after another, in order, under the js lock (on a
+// spawned thread). For event sources (socket messages, child output) whose
+// handlers must see events in arrival order, as Node's event loop would.
+class SerialQueue {
+public:
+    SerialQueue();
+    void push(std::function<void()> fn);
+
+private:
+    struct State;
+    std::shared_ptr<State> s_;
+};
 
 // Log an exception from a fire-and-forget task (stderr, best-effort).
 void report_background_error(const char* where) noexcept;

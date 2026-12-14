@@ -1,139 +1,825 @@
 #include "lictor/sidecar.hpp"
 
+#include <cmath>
+#include <cstdio>
 #include <mutex>
 
-#include "lictor/text.hpp"
+#include "lictor/ask_question_relay.hpp"
+#include "lictor/collaboration_transport.hpp"
+#include "lictor/delegation_inject.hpp"
+#include "lictor/fs_rpc.hpp"
+#include "lictor/implementation_bind.hpp"
+#include "lictor/osc.hpp"
+#include "lictor/platform.hpp"
+#include "lictor/pr_submit.hpp"
+#include "lictor/report_append_error.hpp"
+#include "lictor/rt.hpp"
+#include "lictor/runtime_model_effort.hpp"
+#include "lictor/send_file_relay.hpp"
+#include "lictor/structor/structor_runner.hpp"
+#include "lictor/structor/worktree_request.hpp"
+#include "lictor/version.hpp"
+#include "lictor/working_target_relay.hpp"
 #include "portus/http.hpp"
-#include "portus/json.hpp"
 
 namespace lictor {
-
-using portus::Json;
-using portus::Reply;
-using portus::RequestContext;
 
 bool is_loopback_peer(const std::string& remote_addr) {
     return remote_addr == "127.0.0.1" || remote_addr == "::1" || remote_addr == "::ffff:127.0.0.1";
 }
 
+std::optional<std::string> resolve_discord_channel_id(const SidecarContext& ctx, const std::string& channel) {
+    if (!ctx.meta.discord) return std::nullopt;
+    const DiscordChannels& d = *ctx.meta.discord;
+    if (channel == "chitchat") return d.meta_channels.chitchat;
+    if (channel == "consultation") return d.meta_channels.consultation;
+    if (channel == "報告" || channel == "houkoku") return d.meta_channels.houkoku;
+    if (channel == "system") return d.meta_channels.system;
+    if (channel == "session") return d.session_channel_id;
+    return std::nullopt;
+}
+
+std::string build_answer_sequence(double choice, bool escape_first) {
+    if (!std::isfinite(choice) || std::trunc(choice) != choice || choice < 1 || choice > 50)
+        throw std::invalid_argument("choice must be an integer in [1, 50]");
+    std::string seq;
+    if (escape_first) seq += "\x1b";
+    for (int i = 1; i < static_cast<int>(choice); ++i) seq += "\x1b[B";
+    seq += "\r";
+    return seq;
+}
+
 namespace {
 
-Reply error(int status, const std::string& message) {
-    return portus::json(Json::object({{"error", message}}), status);
+using portus::Reply;
+using portus::RequestContext;
+
+Reply write_json(int status, const Json& body) {
+    return Reply(status, js::stringify(body), {{"content-type", "application/json"}});
 }
 
-// readJson in sidecar.ts: empty body => {}, otherwise strict JSON.
-std::optional<Json> read_json(const RequestContext& ctx, std::string& err) {
-    if (ctx.body.empty()) return Json::object();
-    try {
-        return Json::parse(ctx.body);
-    } catch (const std::exception&) {
-        err = "invalid JSON";
-        return std::nullopt;
+Reply error(int status, const std::string& message) { return write_json(status, Json::object({{"error", message}})); }
+
+struct JsonResult {
+    bool ok = false;
+    Json value;
+    std::string error;
+};
+
+// readJson: 64 KiB cap, empty body -> {}, otherwise JSON.parse (any JSON value).
+JsonResult read_json(const RequestContext& rc) {
+    if (rc.body.size() > kMaxBodyBytes) return {false, Json(), "body too large"};
+    if (rc.body.empty()) return {true, Json::object(), ""};
+    auto parsed = js::parse(rc.body);
+    if (!parsed) return {false, Json(), "invalid JSON"};
+    return {true, std::move(*parsed), ""};
+}
+
+const Json* field(const Json& v, std::string_view k) { return v.is_object() ? v.find(k) : nullptr; }
+
+std::optional<std::string> str_of(const Json& v, std::string_view k) {
+    const Json* f = field(v, k);
+    if (f && f->is_string()) return f->as_string();
+    return std::nullopt;
+}
+
+bool is_safe_integer(const Json* v) {
+    if (!v || !v->is_number()) return false;
+    const double d = v->as_number();
+    return std::isfinite(d) && std::trunc(d) == d && std::fabs(d) <= 9007199254740991.0;
+}
+
+std::optional<std::string> query_param(const RequestContext& rc, std::string_view k) {
+    const Json* v = rc.query.find(k);
+    if (!v) return std::nullopt;
+    if (v->is_string()) return v->as_string();
+    if (v->is_array() && !v->items().empty() && v->items().front().is_string()) return v->items().front().as_string();
+    return js::to_string(*v);
+}
+
+int hex(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+// decodeURIComponent; throws "URI malformed" like the JS URIError.
+std::string decode_uri_component(std::string_view s) {
+    std::string out;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        if (s[i] != '%') {
+            out += s[i];
+            continue;
+        }
+        if (i + 2 >= s.size()) throw std::runtime_error("URI malformed");
+        const int hi = hex(s[i + 1]), lo = hex(s[i + 2]);
+        if (hi < 0 || lo < 0) throw std::runtime_error("URI malformed");
+        out += static_cast<char>(hi * 16 + lo);
+        i += 2;
     }
+    // The decoded bytes must form valid UTF-8.
+    for (std::size_t i = 0; i < out.size();) {
+        const auto c = static_cast<unsigned char>(out[i]);
+        const std::size_t n = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : 9;
+        if (n == 9 || i + n >= out.size() + (n == 0 ? 1 : 0) || (n > 0 && i + n > out.size() - 1))
+            throw std::runtime_error("URI malformed");
+        for (std::size_t k = 1; k <= n; ++k)
+            if ((static_cast<unsigned char>(out[i + k]) >> 6) != 2) throw std::runtime_error("URI malformed");
+        i += n + 1;
+    }
+    return out;
 }
 
-const std::string* string_field(const Json& body, std::string_view key) {
-    const Json* v = body.find(key);
-    return v && v->is_string() ? &v->as_string() : nullptr;
+std::string default_author_label(const SidecarContext& ctx) {
+    std::optional<std::string> role;
+    std::optional<std::string> display_name;
+    if (ctx.meta.persona && ctx.meta.persona->is_object()) {
+        const Json* name = ctx.meta.persona->find("name");
+        if (name && !name->is_null()) role = js::to_string(*name);
+        const Json* dn = ctx.meta.persona->find("display_name");
+        if (dn && !dn->is_null()) display_name = js::to_string(*dn);
+    }
+    if (!role) role = ctx.role_label;
+    if (role && !role->empty() && display_name && !display_name->empty()) return *role + " / " + *display_name;
+    if (role && !role->empty()) return *role;
+    if (display_name && !display_name->empty()) return *display_name;
+    return "lictor";
 }
+
+constexpr const char* kNoPty = "pty not available — sidecar not wrapping a claude session";
+constexpr const char* kNoConcordia = "Concordia not registered for this session";
+
+bool registered(const SidecarContext& ctx) { return ctx.concordia && ctx.session_id && !ctx.session_id->empty(); }
 
 }  // namespace
 
 struct Sidecar::Impl {
-    portus::EventLoop& loop;
-    SidecarContext ctx;
-    std::mutex title_mu;
-    std::optional<std::string> manual_title;
+    std::shared_ptr<SidecarContext> ctx;
+    std::unique_ptr<PermissionRuntime> permissions;
     std::unique_ptr<portus::HttpServer> server;
+    std::mutex close_mu;
+    bool closed = false;
 
-    Impl(portus::EventLoop& l, SidecarContext c) : loop(l), ctx(std::move(c)) {}
-
-    std::vector<portus::RouteDef> routes() {
-        return {
-            {"GET", "/v1/health", [](RequestContext&) -> Reply { return Json::object({{"ok", true}}); }},
-            {"GET", "/v1/version",
-             [this](RequestContext&) -> Reply {
-                 return Json::object({{"name", "lictor"}, {"version", ctx.version}});
-             }},
-            {"POST", "/v1/title",
-             [this](RequestContext& rc) -> Reply {
-                 std::string err;
-                 auto body = read_json(rc, err);
-                 if (!body) return error(400, err);
-                 const std::string* text = string_field(*body, "text");
-                 if (!text) return error(400, "body.text (string) is required");
-                 {
-                     std::lock_guard lock(title_mu);
-                     manual_title = *text;
-                 }
-                 ctx.terminal->set_title(*text);
-                 return Json::object({{"ok", true}});
-             }},
-            {"POST", "/v1/title/auto",
-             [this](RequestContext&) -> Reply {
-                 {
-                     std::lock_guard lock(title_mu);
-                     manual_title.reset();
-                 }
-                 ctx.terminal->reset_title();
-                 return Json::object({{"ok", true}});
-             }},
-            {"POST", "/v1/rename",
-             [this](RequestContext& rc) -> Reply {
-                 if (!ctx.pty_writer) {
-                     return error(503, "pty not available — sidecar not wrapping a claude session");
-                 }
-                 std::string err;
-                 auto body = read_json(rc, err);
-                 if (!body) return error(400, err);
-                 const std::string* text = string_field(*body, "text");
-                 if (!text) return error(400, "body.text (string) is required");
-                 const std::string sanitized = sanitize_rename_arg(*text);
-                 if (sanitized.empty()) return error(400, "text is empty after sanitization");
-                 ctx.pty_writer("/rename " + sanitized + "\r");
-                 return Json::object({{"ok", true}, {"sent", sanitized}});
-             }},
-            {"POST", "/v1/keys",
-             [this](RequestContext& rc) -> Reply {
-                 if (!ctx.pty_writer) {
-                     return error(503, "pty not available — sidecar not wrapping a claude session");
-                 }
-                 std::string err;
-                 auto body = read_json(rc, err);
-                 if (!body) return error(400, err);
-                 const std::string* data = string_field(*body, "data");
-                 if (!data) return error(400, "body.data (string) is required");
-                 const std::string safe = sanitize_key_seq(*data);
-                 if (safe.empty()) return error(400, "data is empty after sanitization");
-                 ctx.pty_writer(safe);
-                 return Json::object({{"ok", true}, {"bytes", static_cast<double>(safe.size())}});
-             }},
-        };
-    }
+    Reply handle(RequestContext& rc);
+    Reply handle_collaboration(RequestContext& rc, const std::string& url, const std::string& method);
 };
 
-Sidecar::Sidecar(portus::EventLoop& loop, SidecarContext ctx)
-    : impl_(std::make_unique<Impl>(loop, std::move(ctx))) {
+Reply Sidecar::Impl::handle_collaboration(RequestContext& rc, const std::string& url, const std::string& method) {
+    SidecarContext& c = *ctx;
+    if (!c.concordia || !c.session_id || c.session_id->empty() || !c.collaboration)
+        return error(503, "collaboration_unavailable");
+    if (method == "GET" && url == "/v1/collaboration") return write_json(200, c.collaboration->snapshot());
+    if (method != "POST" || url == "/v1/collaboration") return error(405, "method_not_allowed");
+    auto body = read_json(rc);
+    if (!body.ok) return error(400, body.error);
+    const Json& payload = body.value;
+    if (!payload.is_object()) return error(400, "invalid_body");
+    const bool answer = str::ends_with(url, "/answer");
+    const std::vector<std::string> keys =
+        answer ? std::vector<std::string>{"run_id", "question_id", "text", "answer_index"}
+               : std::vector<std::string>{"run_id", "text"};
+    const Json* answer_index = payload.find("answer_index");
+    const bool indexed = answer && answer_index != nullptr;
+    bool bad = false;
+    for (const auto& [k, v] : payload.members())
+        if (std::find(keys.begin(), keys.end(), k) == keys.end()) bad = true;
+    const Json* run_id = payload.find("run_id");
+    if (!run_id || !run_id->is_string() || str::trim(run_id->as_string()).empty() ||
+        str::utf16_length(run_id->as_string()) > 128)
+        bad = true;
+    const Json* text = payload.find("text");
+    if (indexed) {
+        if (text || !is_safe_integer(answer_index) || answer_index->as_number() < 0) bad = true;
+    } else {
+        if (!text || !text->is_string() || str::trim(text->as_string()).empty() ||
+            str::utf16_length(text->as_string()) > 16000)
+            bad = true;
+    }
+    const Json* question_id = payload.find("question_id");
+    if (answer && (!is_safe_integer(question_id) || question_id->as_number() <= 0)) bad = true;
+    if (bad) return error(400, "invalid_collaboration_request");
+    const std::string safe_text = indexed ? "" : sanitize_delegation_prompt(text->as_string());
+    if (!indexed && str::trim(safe_text).empty()) return error(400, "empty_collaboration_text");
+    try {
+        Json result;
+        if (answer) {
+            std::variant<std::string, double> a = indexed ? std::variant<std::string, double>(answer_index->as_number())
+                                                          : std::variant<std::string, double>(safe_text);
+            result = c.collaboration->answer(run_id->as_string(), question_id->as_number(), a);
+        } else {
+            result = c.collaboration->message(run_id->as_string(), safe_text);
+        }
+        return write_json(200, result);
+    } catch (const CollaborationError& e) {
+        return error(e.status(), e.what());
+    } catch (...) {
+        return error(502, "collaboration_outcome_unknown");
+    }
+}
+
+Reply Sidecar::Impl::handle(RequestContext& rc) {
+    SidecarContext& c = *ctx;
+    const std::string& url = rc.path;
+    const std::string& method = rc.method;
+
+    if (method == "GET" && str::starts_with(url, kPendingStatInstructionsPath)) {
+        std::optional<std::string> instructions;
+        if (c.pending_stat_instructions)
+            instructions = c.pending_stat_instructions->get(url.substr(std::string_view(kPendingStatInstructionsPath).size()));
+        if (!instructions) return error(404, "stat_instructions_not_found");
+        return write_json(200, Json::object({{"instructions", *instructions}}));
+    }
+
+    if (url == "/v1/collaboration" || url == "/v1/collaboration/message" || url == "/v1/collaboration/answer")
+        return handle_collaboration(rc, url, method);
+
+    if (method == "GET" && url == "/v1/health") return write_json(200, Json::object({{"ok", true}}));
+    if (method == "GET" && url == "/v1/version")
+        return write_json(200, Json::object({{"name", kLictorName}, {"version", kLictorVersion}}));
+    if (method == "GET" && url == "/v1/meta") return write_json(200, c.meta.to_json());
+    if (method == "GET" && url == "/v1/concordia/session") {
+        return write_json(200, Json::object({{"session_id", json_opt_string(c.session_id)},
+                                             {"persona", c.meta.persona ? *c.meta.persona : Json(nullptr)},
+                                             {"role_label", json_opt_string(c.role_label)},
+                                             {"concordia_enabled", c.concordia != nullptr},
+                                             {"discord", c.meta.discord ? c.meta.discord->to_json() : Json(nullptr)}}));
+    }
+
+    if (method == "POST" && url == "/v1/title") {
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto text = str_of(body.value, "text");
+        if (!text) return error(400, "body.text (string) is required");
+        c.title_state.manual_override = *text;
+        osc::set_title(*text);
+        return write_json(200, Json::object({{"ok", true}}));
+    }
+
+    if (method == "POST" && url == "/v1/title/auto") {
+        c.title_state.manual_override.reset();
+        osc::reset_title();
+        return write_json(200, Json::object({{"ok", true}}));
+    }
+
+    if (method == "POST" && url == "/v1/keys") {
+        if (!c.pty_writer) return error(503, kNoPty);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto data = str_of(body.value, "data");
+        if (!data) return error(400, "body.data (string) is required");
+        const std::string safe = sanitize_key_seq(*data);
+        if (safe.empty()) return error(400, "data is empty after sanitization");
+        c.pty_writer(safe);
+        return write_json(200, Json::object({{"ok", true}, {"sent_bytes", static_cast<double>(safe.size())}}));
+    }
+
+    if (method == "POST" && url == "/v1/answer") {
+        if (!c.pty_writer) return error(503, kNoPty);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const Json* choice = field(body.value, "choice");
+        if (!choice || !choice->is_number()) return error(400, "body.choice (number ≥ 1) is required");
+        const Json* esc = field(body.value, "escape_first");
+        try {
+            const std::string seq = build_answer_sequence(choice->as_number(), esc && *esc == Json(true));
+            c.pty_writer(seq);
+            return write_json(200, Json::object({{"ok", true}, {"choice", *choice}}));
+        } catch (const std::exception& e) {
+            return error(400, e.what());
+        }
+    }
+
+    if (method == "POST" && url == "/v1/slash") {
+        if (!c.pty_writer) return error(503, kNoPty);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto raw_cmd = str_of(body.value, "cmd");
+        if (!raw_cmd) return error(400, "body.cmd (string) is required");
+        const auto cmd = sanitize_slash_cmd(*raw_cmd);
+        if (!cmd) return error(400, "cmd must match ^[a-z][a-z0-9-]{0,40}$ (claude slash command grammar)");
+        std::string line;
+        const Json* args = field(body.value, "args");
+        if (!args || args->is_null() || *args == Json("")) {
+            line = "/" + *cmd + "\r";
+        } else if (!args->is_string()) {
+            return error(400, "body.args must be a string when provided");
+        } else {
+            const std::string a = sanitize_rename_arg(args->as_string());
+            line = a.empty() ? "/" + *cmd + "\r" : "/" + *cmd + " " + a + "\r";
+        }
+        c.pty_writer(line);
+        std::string sent = line;
+        while (!sent.empty() && (sent.back() == '\r' || sent.back() == '\n' || sent.back() == ' ' || sent.back() == '\t'))
+            sent.pop_back();
+        return write_json(200, Json::object({{"ok", true}, {"sent", sent}}));
+    }
+
+    if (method == "POST" && url == "/v1/runtime/model-effort") {
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto model = str_of(body.value, "model");
+        const auto effort = str_of(body.value, "effort");
+        if (!model || !effort) return error(400, "body.model and body.effort (string) are required");
+        RuntimeModelEffortInput in;
+        in.provider = c.meta.provider;
+        in.request = {*model, *effort};
+        in.write = c.pty_writer;
+        in.writer_key = ctx.get();
+        const auto result = apply_runtime_model_effort(in);
+        if (!result.ok) {
+            Json o = Json::object({{"error", result.error.value_or("")}});
+            if (result.message && !result.message->empty()) o.set("message", *result.message);
+            return write_json(result.status, o);
+        }
+        return write_json(result.status, Json::object({{"ok", true}, {"message", json_opt_string(result.message)}}));
+    }
+
+    if (method == "POST" && url == "/v1/rename") {
+        if (!c.pty_writer) return error(503, kNoPty);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto text = str_of(body.value, "text");
+        if (!text) return error(400, "body.text (string) is required");
+        const std::string sanitized = sanitize_rename_arg(*text);
+        if (sanitized.empty()) return error(400, "text is empty after sanitization");
+        // One write so the TUI sees an atomic submission.
+        c.pty_writer("/rename " + sanitized + "\r");
+        return write_json(200, Json::object({{"ok", true}, {"sent", sanitized}}));
+    }
+
+    if (method == "POST" && url == "/v1/chat") {
+        if (!registered(c)) return error(503, kNoConcordia);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const Json& p = body.value;
+        const auto channel = str_of(p, "channel");
+        const auto text = str_of(p, "text");
+        if (!channel || !text) return error(400, "channel and text (string) required");
+        const auto author = str_of(p, "author_label");
+        ConcordiaChatPayload chat;
+        chat.channel = *channel;
+        chat.text = *text;
+        chat.author_label = author && !author->empty() ? *author : default_author_label(c);
+        chat.session_id = c.session_id;
+        chat.scope = str_of(p, "scope");
+        if (const Json* r = field(p, "in_reply_to"); r && r->is_number()) chat.in_reply_to = r->as_number();
+        chat.discord_channel_id = resolve_discord_channel_id(c, *channel);
+        if (const Json* a = field(p, "attachment_paths"); a && a->is_array()) {
+            std::vector<std::string> paths;
+            bool all = true;
+            for (const auto& e : a->items()) {
+                if (!e.is_string()) all = false;
+                else paths.push_back(e.as_string());
+            }
+            if (all) chat.attachment_paths = std::move(paths);
+        }
+        const Json reply = c.concordia->chat(chat);
+        return write_json(200, reply);
+    }
+
+    if (method == "POST" && url == "/v1/report") {
+        if (!registered(c)) return error(503, kNoConcordia);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto monologue = str_of(body.value, "monologue");
+        if (!monologue || monologue->empty()) return error(400, "monologue (string) required");
+        std::string role;
+        if (const auto r = str_of(body.value, "role"); r && !r->empty()) {
+            role = *r;
+        } else {
+            const Json* name = c.meta.persona && c.meta.persona->is_object() ? c.meta.persona->find("name") : nullptr;
+            if (name && !name->is_null()) role = js::to_string(*name);
+            else if (c.role_label) role = *c.role_label;
+            else role = "lictor";
+        }
+        try {
+            return write_json(200, c.concordia->report_append(*c.session_id, role, *monologue));
+        } catch (const ReportNotFoundError&) {
+            return error(404, "report_not_found");
+        }
+    }
+
+    if (method == "POST" && url == "/v1/event") {
+        if (!registered(c)) return error(503, kNoConcordia);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto kind = str_of(body.value, "kind");
+        if (!kind) return error(400, "kind (string) required");
+        ConcordiaEventPayload ev;
+        ev.kind = *kind;
+        if (const Json* pl = field(body.value, "payload")) ev.payload = *pl;
+        if (const Json* ts = field(body.value, "ts"); ts && ts->is_number()) ev.ts = ts->as_number();
+        return write_json(200, c.concordia->event(*c.session_id, ev));
+    }
+
+    if (method == "GET" && url == "/v1/skill") {
+        if (!c.injector) return error(503, "skill injector not initialized");
+        return write_json(200, Json::object({{"session_dir", c.injector->session_dir()},
+                                             {"skills_dir", c.injector->skills_dir()},
+                                             {"skills", json_string_array(c.injector->list())}}));
+    }
+
+    if (method == "POST" && url == "/v1/skill") {
+        if (!c.injector) return error(503, "skill injector not initialized");
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto name = str_of(body.value, "name");
+        const auto content = str_of(body.value, "content");
+        if (!name || !content) return error(400, "name and content (string) required");
+        try {
+            c.injector->write_skill(*name, *content);
+            return write_json(200, Json::object({{"ok", true}}));
+        } catch (const std::exception& e) {
+            return error(400, e.what());
+        }
+    }
+
+    if (method == "DELETE" && str::starts_with(url, "/v1/skill/")) {
+        if (!c.injector) return error(503, "skill injector not initialized");
+        const std::string name = decode_uri_component(std::string_view(url).substr(10));
+        const bool ok = c.injector->delete_skill(name);
+        return write_json(ok ? 200 : 404, Json::object({{"ok", ok}}));
+    }
+
+    if (method == "POST" && url == "/v1/lictor/task") {
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto branch = str_of(body.value, "branch");
+        const auto desc = str_of(body.value, "desc");
+        if (!branch && !desc) return error(400, "at least one of branch or desc must be a string");
+        const auto repo = str_of(body.value, "repo");
+        if (repo) {
+            const auto added = relay_working_target(c.concordia.get(), c.session_id, *repo, branch);
+            if (!added.ok) return error(added.status, added.error);
+            if (desc) {
+                RelayTaskOptions o;
+                o.client = c.concordia.get();
+                o.session_id = c.session_id;
+                o.injector = c.injector.get();
+                o.state = c.task_state;
+                o.desc = std::optional<std::string>(*desc);
+                o.source = "explicit";
+                c.task_state = relay_task(o);
+            }
+            return write_json(200, Json::object({{"ok", true}, {"task", c.task_state.to_json()},
+                                                 {"registration", added.registration}}));
+        }
+        RelayTaskOptions o;
+        o.client = c.concordia.get();
+        o.session_id = c.session_id;
+        o.injector = c.injector.get();
+        o.state = c.task_state;
+        if (branch) o.branch = std::optional<std::string>(*branch);
+        if (desc) o.desc = std::optional<std::string>(*desc);
+        o.source = "explicit";
+        const TaskState next = relay_task(o);
+        c.task_state = next;
+        return write_json(200, Json::object({{"ok", true}, {"task", next.to_json()}}));
+    }
+
+    if (method == "GET" && url == "/v1/lictor/task") return write_json(200, c.task_state.to_json());
+
+    if (method == "GET" && url == "/v1/lictor/state") {
+        return write_json(200, Json::object({{"notify", c.notify_state.to_json()},
+                                             {"conflict", c.conflict_state.to_json()},
+                                             {"task", c.task_state.to_json()}}));
+    }
+
+    if (method == "POST" && url == "/v1/implementation-tools/bind") {
+        if (!registered(c)) return error(503, kNoConcordia);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto cwd = str_of(body.value, "cwd");
+        const auto task = str_of(body.value, "task");
+        if (!cwd || str::trim(*cwd).empty() || !task || str::trim(*task).empty())
+            return error(400, "non-empty cwd and task (string) required");
+        try {
+            return write_json(200, c.concordia->bind_implementation(*c.session_id, *cwd, *task));
+        } catch (const ImplementationBindProxyError& e) {
+            return write_json(e.status, e.body);
+        } catch (...) {
+            const auto failure = unknown_implementation_bind();
+            return write_json(failure.status, failure.body);
+        }
+    }
+
+    if (method == "POST" && url == "/v1/implementation-tools/service") {
+        if (!registered(c)) return error(503, kNoConcordia);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto code = str_of(body.value, "service_code");
+        if (!code || str::trim(*code).empty()) return error(400, "non-empty service_code (string) required");
+        const auto action = str_of(body.value, "action");
+        if (!action || (*action != "start" && *action != "stop" && *action != "restart"))
+            return error(400, "action must be start, stop, or restart");
+        const Json* note = field(body.value, "note");
+        if (note && !note->is_string()) return error(400, "note must be a string when provided");
+        return write_json(200, c.concordia->control_implementation_service(
+                                   *c.session_id, *code, *action,
+                                   note ? std::optional<std::string>(note->as_string()) : std::nullopt));
+    }
+
+    if (method == "POST" && url == "/v1/implementation-tools/review") {
+        if (!registered(c)) return error(503, kNoConcordia);
+        return write_json(200, c.concordia->submit_implementation_review(*c.session_id));
+    }
+
+    if (method == "POST" && url == "/v1/pr/submit") {
+        if (!registered(c)) return error(503, kNoConcordia);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto rp = str_of(body.value, "repo_path");
+        const std::string repo_path = rp ? str::trim(*rp) : "";
+        if (repo_path.empty()) return error(400, "repo_path (string) required");
+        const Json* branch = field(body.value, "branch");
+        if (branch && (!branch->is_string() || str::trim(branch->as_string()).empty()))
+            return error(400, "branch must be a non-empty string when provided");
+        try {
+            return write_json(200, c.concordia->submit_direct_local_pr(
+                                       *c.session_id, repo_path,
+                                       branch ? std::optional<std::string>(str::trim(branch->as_string())) : std::nullopt));
+        } catch (const PrSubmissionUnknownError& e) {
+            return error(502, e.what());
+        }
+    }
+
+    if (method == "GET" && str::starts_with(url, "/v1/transcript")) {
+        if (!c.get_transcript) return error(503, "transcript tail not available (no Concordia / no pty for this session)");
+        const auto limit_raw = str::to_number(query_param(rc, "limit").value_or("50"));
+        int limit = 50;
+        if (limit_raw && std::isfinite(*limit_raw))
+            limit = static_cast<int>(std::max(1.0, std::min(500.0, std::floor(*limit_raw))));
+        const auto raw_param = query_param(rc, "raw");
+        const bool raw = raw_param == "1" || raw_param == "true";
+        return write_json(200, c.get_transcript(limit, raw));
+    }
+
+    if (method == "POST" && url == "/v1/worktree") {
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto parsed = structor::parse_worktree_request(body.value);
+        if (!parsed.ok) return error(400, parsed.error);
+        const auto outcome = structor::run_structor(structor::structor_args(parsed.value), proc::current_env());
+        Json out = Json::object({{"op", parsed.value.op}});
+        const Json o = outcome.to_json();
+        for (const auto& [k, v] : o.members()) out.set(k, v);
+        return write_json(structor::http_status_for(outcome), out);
+    }
+
+    if (method == "POST" && url == "/v1/repin") {
+        if (!c.repin_transcript) return error(503, "transcript tail not available (no Concordia / no pty for this session)");
+        const RepinResult r = c.repin_transcript();
+        return write_json(r.ok ? 200 : 409, Json::object({{"ok", r.ok}, {"path", json_opt_string(r.path)}}));
+    }
+
+    if (method == "GET" && str::starts_with(url, "/v1/fs/read")) {
+        const Json out = fs_read(c.meta.cwd, query_param(rc, "path").value_or(""));
+        return write_json(is_fs_error(out) ? 400 : 200, out);
+    }
+    if (method == "GET" && str::starts_with(url, "/v1/fs/list")) {
+        const Json out = fs_list(c.meta.cwd, query_param(rc, "path").value_or("."));
+        return write_json(is_fs_error(out) ? 400 : 200, out);
+    }
+    if (method == "GET" && str::starts_with(url, "/v1/fs/grep")) {
+        FsGrepOptions o;
+        o.path = query_param(rc, "path");
+        o.flags = query_param(rc, "flags");
+        const Json out = fs_grep(c.meta.cwd, query_param(rc, "pattern").value_or(""), o);
+        return write_json(is_fs_error(out) ? 400 : 200, out);
+    }
+
+    if (method == "GET" && str::starts_with(url, "/v1/conflicts")) {
+        if (!c.concordia) return error(503, kNoConcordia);
+        const std::string repo = query_param(rc, "repo").value_or(c.meta.cwd);
+        return write_json(200, c.concordia->conflicts(repo, query_param(rc, "branch"), c.session_id));
+    }
+
+    if (method == "POST" && url == "/v1/internal/permission-check") {
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto tool_name = str_of(body.value, "tool_name");
+        if (!tool_name) return error(400, "tool_name (string) required");
+        CheckPayload cp;
+        cp.tool_name = *tool_name;
+        if (const Json* ti = field(body.value, "tool_input")) cp.tool_input = *ti;
+        if (const Json* pm = field(body.value, "permission_mode")) cp.permission_mode = *pm;
+        permissions->observe_check(cp);
+        return write_json(200, Json::object({{"deferred", true},
+                                             {"reason", "recorded; the Notification hook reports if a human is actually asked"}}));
+    }
+
+    if (method == "POST" && url == "/v1/internal/ask-question") {
+        if (!registered(c)) return write_json(200, Json::object({{"ok", true}, {"skipped", "no concordia"}}));
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const Json* qs = field(body.value, "questions");
+        const auto pqs = extract_pending_questions(qs ? *qs : Json());
+        const std::string base_url = c.concordia->cfg.base_url;
+        const std::string sid = *c.session_id;
+        if (!c.ask_user_question_disabled) {
+            for (const auto& pq : pqs)
+                rt::spawn([base_url, sid, pq] { (void)post_pending_question(base_url, sid, pq); });
+            return write_json(200, Json::object({{"ok", true},
+                                                 {"count", static_cast<double>(pqs.size())},
+                                                 {"ask_user_question_disabled", false}}));
+        }
+        std::vector<rt::Deferred<std::optional<double>>> posted;
+        for (const auto& pq : pqs)
+            posted.push_back(rt::async([base_url, sid, pq] { return post_pending_question(base_url, sid, pq); }));
+        int registered_count = 0;
+        for (const auto& d : posted)
+            if (d.get()) ++registered_count;
+        if (registered_count == 0 && !pqs.empty())
+            std::fputs("lictor: ask-question early-post failed; letting the picker open (fail-open)\n", stderr);
+        return write_json(200, Json::object({{"ok", true},
+                                             {"count", static_cast<double>(pqs.size())},
+                                             {"registered", registered_count},
+                                             {"ask_user_question_disabled", registered_count > 0}}));
+    }
+
+    if (method == "POST" && url == "/v1/internal/notification") {
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const Json* msg = field(body.value, "message");
+        const auto outcome = permissions->handle_notification(msg ? *msg : Json());
+        return write_json(200, Json::object({{"ok", true},
+                                             {"kind", outcome.kind},
+                                             {"matched", outcome.matched},
+                                             {"posted", outcome.posted},
+                                             {"request_id", json_opt_string(outcome.request_id)}}));
+    }
+
+    if (method == "POST" && url == "/v1/internal/send-file") {
+        if (!registered(c)) return write_json(200, Json::object({{"ok", true}, {"skipped", "no concordia"}}));
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto relay =
+            parse_send_file_relay(Json::object({{"tool_name", "SendUserFile"}, {"tool_input", body.value}}));
+        if (!relay) return error(400, "files (non-empty string[]) required");
+        ConcordiaChatPayload base;
+        base.channel = "system";
+        base.author_label = default_author_label(c);
+        base.session_id = c.session_id;
+        base.discord_channel_id = resolve_discord_channel_id(c, "session");
+        try {
+            ConcordiaChatPayload p = base;
+            p.text = build_send_file_text(*relay);
+            p.attachment_paths = relay->files;
+            const Json reply = c.concordia->chat(p);
+            return write_json(200, Json::object({{"ok", true},
+                                                 {"relayed", static_cast<double>(relay->files.size())},
+                                                 {"message", reply}}));
+        } catch (const std::exception& e) {
+            const std::string reason = describe_send_file_relay_failure(e.what());
+            try {
+                ConcordiaChatPayload p = base;
+                p.text = build_send_file_fallback_text(*relay, reason);
+                c.concordia->chat(p);
+            } catch (...) {
+            }
+            return write_json(502, Json::object({{"ok", false}, {"error", reason}}));
+        }
+    }
+
+    if (method == "POST" && url == "/v1/internal/permission-response") {
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        const auto request_id = str_of(body.value, "request_id");
+        if (!request_id) return error(400, "request_id (string) required");
+        const Json* decision = field(body.value, "decision");
+        if (!decision || (*decision != Json("allow") && *decision != Json("deny") && *decision != Json("ask")))
+            return error(400, "decision must be 'allow', 'deny', or 'ask'");
+        const auto answered = permissions->answer(*request_id, *decision);
+        if (!answered.handled) return error(404, "no pending request with that id (timed out or unknown)");
+        if (answered.error) return error(503, *answered.error);
+        return write_json(200, Json::object({{"ok", true}, {"via", "keystroke"}}));
+    }
+
+    if (method == "POST" && url == "/v1/internal/force-exit") {
+        auto body = read_json(rc);
+        const Json* imm = body.ok ? field(body.value, "immediate") : nullptr;
+        const bool immediate = imm && *imm == Json(true);
+        if (c.request_graceful_exit) {
+            c.request_graceful_exit(immediate);
+            return write_json(200, Json::object({{"ok", true}, {"mode", immediate ? "immediate" : "graceful"}}));
+        }
+        if (!c.force_exit) return error(503, "force-exit not available (no pty)");
+        c.force_exit();
+        return write_json(200, Json::object({{"ok", true}, {"mode", "immediate"}}));
+    }
+
+    if (method == "POST" && url == "/v1/shutdown") {
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        if (!c.shutdown) return error(503, "shutdown not available");
+        const auto request = parse_shutdown_request(body.value);
+        if (!request) return error(400, "invalid shutdown request");
+        // run() answers through the responder before it cleans up; the reply
+        // must reach the caller before the process goes away, so the run
+        // continues on its own task while this handler returns the reply.
+        rt::Deferred<Json> reply;
+        auto shutdown = c.shutdown;
+        rt::spawn([shutdown, req = *request, reply] {
+            const ShutdownResult result = shutdown->run(req, [reply](const ShutdownResult& r) {
+                reply.resolve(r.to_json());
+                rt::sleep_ms(200);  // let the response flush (writeJsonAndWait)
+            });
+            reply.resolve(result.to_json());
+        });
+        return write_json(200, reply.get());
+    }
+
+    return error(404, "not found");
+}
+
+void Sidecar::close() {
+    if (!impl) return;
+    std::lock_guard lock(impl->close_mu);
+    if (impl->closed) return;
+    impl->closed = true;
+    // No keystrokes from answers that arrive after the stop.
+    impl->permissions->dispose();
+    try {
+        impl->server->close();
+    } catch (...) {
+    }
+}
+
+Sidecar::~Sidecar() = default;
+
+std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
+    auto impl = std::make_shared<Sidecar::Impl>();
+    impl->ctx = ctx;
+
+    PermissionHost host;
+    std::weak_ptr<SidecarContext> weak = ctx;
+    host.session_id = [weak]() -> std::optional<std::string> {
+        auto c = weak.lock();
+        return c ? c->session_id : std::nullopt;
+    };
+    host.cwd = [weak]() -> std::string {
+        auto c = weak.lock();
+        return c ? c->meta.cwd : platform::current_dir();
+    };
+    host.concordia = [weak]() -> PermissionRequestFn {
+        auto c = weak.lock();
+        if (!c || !c->concordia) return {};
+        auto client = c->concordia;
+        return [client](const std::string& sid, const Json& payload) {
+            client->permission_request(sid, payload.at("request_id").as_string(), payload.at("tool_name").as_string(),
+                                       payload.at("tool_input"));
+        };
+    };
+    host.pty_writer = [weak]() -> std::function<void(std::string_view)> {
+        auto c = weak.lock();
+        if (!c || !c->pty_writer) return {};
+        auto w = c->pty_writer;
+        return [w](std::string_view d) { w(std::string(d)); };
+    };
+    PermissionRuntimeOptions popts;
+    popts.pending = ctx->permission_pending;
+    popts.audit = ctx->permission_audit;
+    popts.notifications = ctx->notification_permissions;
+    impl->permissions = std::make_unique<PermissionRuntime>(std::move(host), std::move(popts));
+
     portus::HttpServerOptions options;
-    options.routes = impl_->routes();
-    options.max_body_bytes = kMaxBodyBytes;
-    options.worker_threads = 1;
-    options.allowed_hosts = {"127.0.0.1", "localhost"};
+    // Every method and path depth reaches handle(), which answers 404 itself
+    // as the TS did. 64 KiB is enforced by read_json (400 "body too large");
+    // Portus' own cap only bounds what it buffers.
+    std::weak_ptr<Sidecar::Impl> wimpl = impl;
+    portus::Handler h = [wimpl](RequestContext& rc) -> Reply {
+        auto self = wimpl.lock();
+        if (!self) return error(503, "sidecar closed");
+        rt::JsScope js;
+        try {
+            return self->handle(rc);
+        } catch (const std::exception& e) {
+            return error(500, e.what());
+        } catch (...) {
+            return error(500, "unknown error");
+        }
+    };
+    for (const char* m : {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}) {
+        options.routes.emplace_back(m, "/", h);
+        std::string pattern;
+        for (int depth = 1; depth <= 8; ++depth) {
+            pattern += "/{p" + std::to_string(depth) + "}";
+            options.routes.emplace_back(m, pattern, h);
+        }
+    }
+    options.max_body_bytes = 1024 * 1024;
+    options.worker_threads = 4;
     // Loopback guard first, before any handler.
     options.middlewares.push_back([](RequestContext& rc, const portus::Next& next) -> Reply {
         if (!is_loopback_peer(rc.remote_addr)) return Reply(403, "{\"error\":\"loopback only\"}");
         return next();
     });
-    impl_->server = std::make_unique<portus::HttpServer>(loop, std::move(options));
-}
-
-Sidecar::~Sidecar() { close(); }
-
-int Sidecar::listen() { return impl_->server->listen(0, "127.0.0.1"); }
-
-void Sidecar::close() {
-    if (impl_ && impl_->server) impl_->server->close();
+    impl->server = std::make_unique<portus::HttpServer>(rt::loop(), std::move(options));
+    auto sidecar = std::make_shared<Sidecar>();
+    sidecar->impl = impl;
+    sidecar->port = impl->server->listen(0, "127.0.0.1");
+    return sidecar;
 }
 
 }  // namespace lictor

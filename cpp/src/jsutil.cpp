@@ -377,6 +377,24 @@ bool truthy(const Json& v) {
     return true;
 }
 
+std::string to_string(const Json& v) {
+    if (v.is_null()) return "null";
+    if (v.is_bool()) return v.as_bool() ? "true" : "false";
+    if (v.is_number()) return str::num(v.as_number());
+    if (v.is_string()) return v.as_string();
+    if (v.is_array()) {
+        std::string out;
+        bool first = true;
+        for (const auto& e : v.items()) {
+            if (!first) out += ',';
+            first = false;
+            if (!e.is_null()) out += to_string(e);
+        }
+        return out;
+    }
+    return "[object Object]";
+}
+
 }  // namespace js
 
 }  // namespace lictor

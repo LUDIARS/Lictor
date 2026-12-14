@@ -1,0 +1,31 @@
+#pragma once
+// src/fs-rpc.ts: cwd-confined filesystem RPC (read / list / grep) for the
+// Concordia Web UI. Every operation goes through resolve_safe.
+// Results are the JSON the TS returned: either the result object or {error}.
+#include <expected>
+#include <optional>
+#include <string>
+
+#include "lictor/jsutil.hpp"
+
+namespace lictor {
+
+// resolveSafe: the absolute path, or the error message.
+std::expected<std::string, std::string> resolve_safe(const std::string& cwd, const std::string& p);
+
+// fsRead -> {path, bytes, truncated, content} | {error}
+Json fs_read(const std::string& cwd, const std::string& p);
+// fsList -> {path, entries: [{name, is_dir, size}], truncated} | {error}
+Json fs_list(const std::string& cwd, const std::string& p);
+
+struct FsGrepOptions {
+    std::optional<std::string> path;
+    std::optional<std::string> flags;
+};
+// fsGrep -> {hits: [{file, line, text}], files_scanned, truncated} | {error}
+Json fs_grep(const std::string& cwd, const std::string& pattern, const FsGrepOptions& opts = {});
+
+// isFsError (a JSON object carrying "error").
+bool is_fs_error(const Json& v);
+
+}  // namespace lictor

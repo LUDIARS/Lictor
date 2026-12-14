@@ -8,6 +8,8 @@ on:
   push:
     branches: [main]
     paths: ['cpp/**', 'src/**', '.github/workflows/cpp.yml']
+    # v* タグで Linux / Windows の単体 exe を GitHub Release に載せる (Node も npm install も要らない)。
+    tags: ['v*']
   pull_request:
     paths: ['cpp/**', 'src/**', '.github/workflows/cpp.yml']
 
@@ -69,6 +71,16 @@ jobs:
           npm run build
       - name: Hook parity (TS vs C++)
         run: node cpp/tests/hook-parity.mjs build/lictor-cpp
+      - name: Package
+        run: |
+          mkdir -p dist-native
+          cp build/lictor-cpp dist-native/lictor
+          strip dist-native/lictor
+          tar -C dist-native -czf lictor-linux-x64.tar.gz lictor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lictor-linux-x64
+          path: lictor-linux-x64.tar.gz
 
   windows:
     runs-on: windows-latest
@@ -142,3 +154,29 @@ jobs:
         env:
           LICTOR_PARITY_TMP: ${{ runner.temp }}
         run: node cpp/tests/hook-parity.mjs build/Release/lictor-cpp.exe
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist-native | Out-Null
+          Copy-Item build\Release\lictor-cpp.exe dist-native\lictor.exe
+          Compress-Archive -Path dist-native\lictor.exe -DestinationPath lictor-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lictor-windows-x64
+          path: lictor-windows-x64.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes artifacts/*/*

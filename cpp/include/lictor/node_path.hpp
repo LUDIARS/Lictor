@@ -18,6 +18,8 @@ std::string join(const std::vector<std::string>& parts);
 std::string resolve(const std::string& cwd, const std::vector<std::string>& parts);
 std::string dirname(std::string_view p);
 std::string relative(const std::string& cwd, const std::string& from, const std::string& to);
+std::string basename(std::string_view p, std::string_view suffix = {});
+std::string extname(std::string_view p);
 
 // path.win32. resolve/relative take process.cwd() explicitly, and the
 // per-drive cwd Node reads from process.env["=C:"] through drive_cwd
@@ -31,6 +33,8 @@ std::string resolve(const std::string& cwd, const std::vector<std::string>& part
 std::string dirname(std::string_view p);
 std::string relative(const std::string& cwd, const std::string& from, const std::string& to,
                      const DriveCwdLookup& drive_cwd = {});
+std::string basename(std::string_view p, std::string_view suffix = {});
+std::string extname(std::string_view p);
 // String.prototype.toLowerCase as far as relative() needs it (exposed for tests).
 std::string js_to_lower(std::string_view s);
 }  // namespace win32
@@ -49,6 +53,8 @@ std::string join(const std::vector<std::string>& parts);
 std::string resolve(const std::string& cwd, const std::vector<std::string>& parts);
 std::string dirname(std::string_view p);
 std::string relative(const std::string& cwd, const std::string& from, const std::string& to);
+std::string basename(std::string_view p, std::string_view suffix = {});
+std::string extname(std::string_view p);
 }  // namespace native
 
 }  // namespace lictor::node_path

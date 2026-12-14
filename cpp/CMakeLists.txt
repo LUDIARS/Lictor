@@ -75,6 +75,14 @@ if(COMMAND lorica_harden_target)
     lorica_harden_target(lictor_core)
 endif()
 
+# Third-party libraries, one file each under cmake/deps/ (FetchContent with a
+# pinned URL and hash). Each file links its library into lictor_core.
+file(GLOB LICTOR_DEP_MODULES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cmake/deps/*.cmake)
+list(SORT LICTOR_DEP_MODULES)
+foreach(dep IN LISTS LICTOR_DEP_MODULES)
+    include(${dep})
+endforeach()
+
 add_executable(lictor-cpp src/main.cpp)
 target_link_libraries(lictor-cpp PRIVATE lictor_core)
 target_compile_options(lictor-cpp PRIVATE ${LICTOR_WARNINGS})
