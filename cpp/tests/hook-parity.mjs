@@ -5,11 +5,12 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 
-const cppBin = process.argv[2];
+// Absolute, so spawn does not look a bare relative path up on PATH.
+const cppBin = process.argv[2] && resolve(process.argv[2]);
 if (!cppBin) {
   console.error("usage: node cpp/tests/hook-parity.mjs <lictor-cpp>");
   process.exit(2);
