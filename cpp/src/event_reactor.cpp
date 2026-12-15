@@ -1,0 +1,120 @@
+#include "lictor/event_reactor.hpp"
+
+#include <cmath>
+
+#include "lictor/osc.hpp"
+#include "lictor/rt.hpp"
+
+namespace lictor {
+
+Json NotifyState::to_json() const {
+    return Json::object({{"mark", json_opt_string(mark)}, {"expiresAt", json_opt_string(expires_at)}});
+}
+
+NotifyState new_notify_state() { return {}; }
+
+bool is_notify_stale(const NotifyState& state) {
+    if (!state.mark) return true;
+    if (!state.expires_at) return false;
+    const auto t = rt::parse_iso_ms(*state.expires_at);
+    return t && rt::now_ms() > *t;
+}
+
+namespace {
+bool is_integer(const Json* v) {
+    return v && v->is_number() && std::isfinite(v->as_number()) && std::trunc(v->as_number()) == v->as_number();
+}
+
+void set_notify(ReactorContext& ctx, const std::string& mark, int ttl_ms) {
+    ctx.notify_state->mark = mark;
+    ctx.notify_state->expires_at = rt::iso_from_ms(rt::now_ms() + ttl_ms);
+    ctx.refresh_auto_title();
+}
+
+bool own(const Json* v, const ReactorContext& ctx) {
+    return v && v->is_string() && ctx.own_session_id && v->as_string() == *ctx.own_session_id;
+}
+}  // namespace
+
+void react_to_event(const Json& ev, ReactorContext& ctx) {
+    if (!ev.is_object()) return;
+    const Json& type = ev.at("type");
+
+    if (type == Json("session.inject")) {
+        const Json* target = ev.find("target_session_id");
+        if (!target || !target->is_string()) return;
+        if (!own(target, ctx)) return;
+        const Json* text = ev.find("text");
+        if (!text || !text->is_string() || text->as_string().empty()) return;
+        std::optional<std::string> source;
+        if (const Json* s = ev.find("source"); s && s->is_string()) source = s->as_string();
+        if (ctx.on_inject) ctx.on_inject(text->as_string(), source);
+        return;
+    }
+
+    if (type == Json("question.answered")) {
+        const Json* target = ev.find("target_session_id");
+        if (!target || !target->is_string()) return;
+        if (!own(target, ctx)) return;
+        const Json* qid = ev.find("question_id");
+        if (!is_integer(qid)) return;
+        const Json* idx = ev.find("answer_index");
+        const double index = is_integer(idx) ? idx->as_number() : -1;
+        const Json* text = ev.find("answer_text");
+        AnswerQuestion a{qid->as_number(), index, text && text->is_string() ? text->as_string() : ""};
+        if (ctx.on_answer_question) ctx.on_answer_question(a);
+        return;
+    }
+
+    if (type == Json("taskflow.completion_detected")) {
+        if (!own(ev.find("session_id"), ctx)) return;
+        const Json* outcome = ev.find("outcome");
+        if (!outcome || !outcome->is_string()) return;
+        const Json* pr = ev.find("pr_number");
+        TaskCompletion c{is_integer(pr) ? std::optional<double>(pr->as_number()) : std::nullopt, outcome->as_string()};
+        if (ctx.on_task_completion) ctx.on_task_completion(c);
+        return;
+    }
+
+    const Json* kind_v = ev.find("kind");
+    if (!kind_v || !kind_v->is_string() || kind_v->as_string().empty()) return;
+    const std::string& kind = kind_v->as_string();
+    const Json* payload_v = ev.find("payload");
+    const Json payload = payload_v && (payload_v->is_object() || payload_v->is_array()) ? *payload_v : Json::object();
+
+    if (kind == "chat" || kind == "chat.posted" || kind == "chat.message") {
+        // payload.session_id ?? payload.author_label ?? null
+        const Json* from = payload.find("session_id");
+        if (!from || from->is_null()) from = payload.find("author_label");
+        if (from && !from->is_null() && js::truthy(*from) && own(from, ctx)) return;  // our own echo
+        set_notify(ctx, "[!]", 90000);
+        return;
+    }
+    if (kind == "conflict_detected" || kind == "monitor.conflict") {
+        ctx.refresh_auto_title();
+        return;
+    }
+    if (kind == "session.pending_task" || kind == "pending_task.added" || kind == "pending_task.queued") {
+        ctx.on_pending_task_hint();
+        return;
+    }
+}
+
+std::string compose_title_with(const AutoTitleOptions& base_inputs, const TitleMarks& marks) {
+    const std::string base = build_auto_title(base_inputs);
+    std::vector<std::string> parts;
+    if (marks.notify && !marks.notify->empty()) parts.push_back(*marks.notify);
+    if (marks.conflict && !marks.conflict->empty()) parts.push_back(*marks.conflict);
+    const std::string prefix = str::join(parts, " ");
+    if (prefix.empty()) return base;
+    if (base.empty()) return prefix;
+    return prefix + " " + base;
+}
+
+void apply_title_with_marks(const TitleState& title_state, const AutoTitleOptions& base_inputs, const TitleMarks& marks) {
+    if (title_state.manual_override) return;
+    const std::string title = compose_title_with(base_inputs, marks);
+    if (!title.empty()) osc::set_title(title);
+}
+
+}  // namespace lictor

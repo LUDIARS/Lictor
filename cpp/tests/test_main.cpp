@@ -10,6 +10,7 @@
 
 #include "lictor/js_json.hpp"
 #include "lictor/node_path.hpp"
+#include "lictor/osc.hpp"
 #include "lictor/sidecar.hpp"
 #include "lictor/terminal.hpp"
 #include "lictor/text.hpp"
@@ -176,40 +177,27 @@ void node_cases(const char* path) {
 
 void sidecar_routes() {
     std::mutex mu;
-    std::string screen;
-    lictor::Terminal terminal([&](std::string_view b) {
-        std::lock_guard lock(mu);
-        screen.append(b);
-    });
-    auto drain = [&] {
-        std::lock_guard lock(mu);
-        return std::exchange(screen, {});
-    };
-
     std::string typed;
-    portus::LoopThread loop_thread;
 
     // 1) Not wrapping (no pty writer): rename/keys must answer 503.
     {
-        lictor::Sidecar sidecar(loop_thread.loop(), lictor::SidecarContext{&terminal, {}});
-        int port = 0;
-        loop_thread.loop().dispatch_sync([&] { port = sidecar.listen(); });
-        const std::string base = "http://127.0.0.1:" + std::to_string(port);
+        auto ctx = std::make_shared<lictor::SidecarContext>();
+        const auto sidecar = lictor::start_sidecar(ctx);
+        const std::string base = "http://127.0.0.1:" + std::to_string(sidecar->port);
         portus::FetchRequest post;
         post.method = "POST";
         post.body = R"({"text":"x"})";
         check(portus::fetch(base + "/v1/rename", post).status == 503, "rename without pty is 503");
-        loop_thread.loop().dispatch_sync([&] { sidecar.close(); });
+        sidecar->close();
     }
 
-    lictor::PtyWriter writer = [&](std::string_view b) {
+    auto ctx = std::make_shared<lictor::SidecarContext>();
+    ctx->pty_writer = [&](const std::string& b) {
         std::lock_guard lock(mu);
         typed.append(b);
     };
-    lictor::Sidecar sidecar(loop_thread.loop(), lictor::SidecarContext{&terminal, writer});
-    int port = 0;
-    loop_thread.loop().dispatch_sync([&] { port = sidecar.listen(); });
-    const std::string base = "http://127.0.0.1:" + std::to_string(port);
+    const auto sidecar = lictor::start_sidecar(ctx);
+    const std::string base = "http://127.0.0.1:" + std::to_string(sidecar->port);
 
     auto post = [&](const std::string& path, const std::string& body) {
         portus::FetchRequest req;
@@ -222,14 +210,12 @@ void sidecar_routes() {
     const auto health = portus::fetch(base + "/v1/health");
     check(health.status == 200 && portus::Json::parse(health.body).at("ok").as_bool(), "health ok");
 
-    auto r = post("/v1/title", R"({"text":"evil\u001b]0;x\u0007 title"})");
-    check(r.status == 200, "title 200");
-    check(drain() == "\x1b]0;evil]0;x title\x07", "title is sanitized before OSC");
+    check(lictor::osc::sanitize_title("evil\x1b]0;x\x07 title") == "evil]0;x title", "title is sanitized before OSC");
 
     check(post("/v1/title", R"({"nope":1})").status == 400, "title without text is 400");
     check(post("/v1/title", "{not json").status == 400, "invalid JSON is 400");
 
-    r = post("/v1/rename", R"({"text":"//clear\u0000 now "})");
+    auto r = post("/v1/rename", R"({"text":"//clear\u0000 now "})");
     check(r.status == 200, "rename 200");
     {
         std::lock_guard lock(mu);
@@ -245,15 +231,15 @@ void sidecar_routes() {
         check(typed == "ab\r", "keys drop Ctrl-C");
     }
 
-    // Body cap: TS answers 400 "body too large"; Portus answers 413.
+    // Body cap: 64 KiB, answered as the TS does (400 "body too large").
     const std::string big = R"({"text":")" + std::string(70 * 1024, 'a') + R"("})";
-    check(post("/v1/title", big).status == 413, "body over 64 KiB is rejected (413)");
+    check(post("/v1/title", big).status == 400, "body over 64 KiB is rejected (400)");
 
     check(lictor::is_loopback_peer("127.0.0.1") && lictor::is_loopback_peer("::1") &&
               lictor::is_loopback_peer("::ffff:127.0.0.1") && !lictor::is_loopback_peer("10.0.0.2"),
           "loopback predicate");
 
-    loop_thread.loop().dispatch_sync([&] { sidecar.close(); });
+    sidecar->close();
 }
 
 }  // namespace

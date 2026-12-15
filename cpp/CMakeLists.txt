@@ -32,10 +32,13 @@ endif()
 
 # Windows builds the hooks, the cli and the sidecar; `wrap` needs the ConPTY
 # host (Phase 2) and says so at run time.
-set(LICTOR_CORE_SOURCES src/text.cpp src/js_json.cpp src/node_path.cpp src/platform.cpp src/hooks.cpp
-    src/file_hooks.cpp src/terminal.cpp src/sidecar.cpp)
-if(NOT WIN32)
-    list(APPEND LICTOR_CORE_SOURCES src/pty_posix.cpp)
+# Every src/**/*.cpp except the entry point; the pty host is per platform.
+file(GLOB_RECURSE LICTOR_CORE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+list(REMOVE_ITEM LICTOR_CORE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
+if(WIN32)
+    list(FILTER LICTOR_CORE_SOURCES EXCLUDE REGEX ".*_posix\\.cpp$")
+else()
+    list(FILTER LICTOR_CORE_SOURCES EXCLUDE REGEX ".*_win\\.cpp$")
 endif()
 
 if(MSVC)
@@ -53,7 +56,12 @@ else()
     endif()
 endif()
 
+# The version comes from package.json (src/version.ts reads it at run time).
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/../package.json LICTOR_PACKAGE_JSON)
+string(JSON LICTOR_VERSION_FROM_PACKAGE GET "${LICTOR_PACKAGE_JSON}" version)
+
 add_library(lictor_core STATIC ${LICTOR_CORE_SOURCES})
+target_compile_definitions(lictor_core PUBLIC LICTOR_VERSION_STRING="${LICTOR_VERSION_FROM_PACKAGE}")
 target_include_directories(lictor_core PUBLIC include)
 target_link_libraries(lictor_core PUBLIC portus::portus)
 if(WIN32)
@@ -66,6 +74,14 @@ target_compile_options(lictor_core PRIVATE ${LICTOR_WARNINGS})
 if(COMMAND lorica_harden_target)
     lorica_harden_target(lictor_core)
 endif()
+
+# Third-party libraries, one file each under cmake/deps/ (FetchContent with a
+# pinned URL and hash). Each file links its library into lictor_core.
+file(GLOB LICTOR_DEP_MODULES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cmake/deps/*.cmake)
+list(SORT LICTOR_DEP_MODULES)
+foreach(dep IN LISTS LICTOR_DEP_MODULES)
+    include(${dep})
+endforeach()
 
 add_executable(lictor-cpp src/main.cpp)
 target_link_libraries(lictor-cpp PRIVATE lictor_core)

@@ -702,4 +702,125 @@ std::string relative(const std::string& cwd, const std::string& from, const std:
 #endif
 }  // namespace native
 
+namespace {
+// path.basename / path.extname share one walk for both flavours: `start` skips
+// a win32 drive prefix, `is_sep` is '/' (posix) or '/' and '\\' (win32).
+template <class IsSep>
+std::string basename_impl(std::string_view path, std::string_view suffix, std::size_t start0, IsSep is_sep) {
+    long start = static_cast<long>(start0);
+    long end = -1;
+    bool matched_slash = true;
+    const long n = static_cast<long>(path.size());
+    if (!suffix.empty() && suffix.size() <= path.size()) {
+        if (suffix == path) return "";
+        long ext_idx = static_cast<long>(suffix.size()) - 1;
+        long first_non_slash_end = -1;
+        for (long i = n - 1; i >= static_cast<long>(start0); --i) {
+            const char c = path[static_cast<std::size_t>(i)];
+            if (is_sep(c)) {
+                if (!matched_slash) {
+                    start = i + 1;
+                    break;
+                }
+            } else {
+                if (first_non_slash_end == -1) {
+                    matched_slash = false;
+                    first_non_slash_end = i + 1;
+                }
+                if (ext_idx >= 0) {
+                    if (c == suffix[static_cast<std::size_t>(ext_idx)]) {
+                        if (--ext_idx == -1) end = i;
+                    } else {
+                        ext_idx = -1;
+                        end = first_non_slash_end;
+                    }
+                }
+            }
+        }
+        if (start == end) end = first_non_slash_end;
+        else if (end == -1) end = n;
+        if (end < start) return "";
+        return std::string(path.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start)));
+    }
+    for (long i = n - 1; i >= static_cast<long>(start0); --i) {
+        if (is_sep(path[static_cast<std::size_t>(i)])) {
+            if (!matched_slash) {
+                start = i + 1;
+                break;
+            }
+        } else if (end == -1) {
+            matched_slash = false;
+            end = i + 1;
+        }
+    }
+    if (end == -1) return "";
+    return std::string(path.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start)));
+}
+
+template <class IsSep>
+std::string extname_impl(std::string_view path, std::size_t start0, IsSep is_sep) {
+    long start_dot = -1;
+    long start_part = static_cast<long>(start0);
+    long end = -1;
+    bool matched_slash = true;
+    int pre_dot_state = 0;
+    for (long i = static_cast<long>(path.size()) - 1; i >= static_cast<long>(start0); --i) {
+        const char c = path[static_cast<std::size_t>(i)];
+        if (is_sep(c)) {
+            if (!matched_slash) {
+                start_part = i + 1;
+                break;
+            }
+            continue;
+        }
+        if (end == -1) {
+            matched_slash = false;
+            end = i + 1;
+        }
+        if (c == '.') {
+            if (start_dot == -1) start_dot = i;
+            else if (pre_dot_state != 1) pre_dot_state = 1;
+        } else if (start_dot != -1) {
+            pre_dot_state = -1;
+        }
+    }
+    if (start_dot == -1 || end == -1 || pre_dot_state == 0 ||
+        (pre_dot_state == 1 && start_dot == end - 1 && start_dot == start_part + 1))
+        return "";
+    return std::string(path.substr(static_cast<std::size_t>(start_dot), static_cast<std::size_t>(end - start_dot)));
+}
+
+std::size_t win_drive_skip(std::string_view p) {
+    if (p.size() >= 2 && p[1] == ':') {
+        const char c = p[0];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) return 2;
+    }
+    return 0;
+}
+}  // namespace
+
+std::string basename(std::string_view p, std::string_view suffix) {
+    return basename_impl(p, suffix, 0, [](char c) { return c == '/'; });
+}
+std::string extname(std::string_view p) {
+    return extname_impl(p, 0, [](char c) { return c == '/'; });
+}
+namespace win32 {
+std::string basename(std::string_view p, std::string_view suffix) {
+    return basename_impl(p, suffix, win_drive_skip(p), [](char c) { return c == '/' || c == '\\'; });
+}
+std::string extname(std::string_view p) {
+    return extname_impl(p, win_drive_skip(p), [](char c) { return c == '/' || c == '\\'; });
+}
+}  // namespace win32
+namespace native {
+#ifdef _WIN32
+std::string basename(std::string_view p, std::string_view suffix) { return win32::basename(p, suffix); }
+std::string extname(std::string_view p) { return win32::extname(p); }
+#else
+std::string basename(std::string_view p, std::string_view suffix) { return node_path::basename(p, suffix); }
+std::string extname(std::string_view p) { return node_path::extname(p); }
+#endif
+}  // namespace native
+
 }  // namespace lictor::node_path
