@@ -21,6 +21,7 @@ import {
   unregisterConcordiaSession,
   type ConcordiaSlot,
 } from "../concordia-session.js";
+import { takeOwnerStampFromEnv } from "../session-secret.js";
 import { POLL_INTERVAL_MS, pollLiveState, pushStat, STAT_INTERVAL_MS } from "../live-state.js";
 import { mailboxPaths, prepareMailbox, removeMailbox, type MailboxPaths } from "./attach-mailbox.js";
 import { createAttachDispatch } from "./attach-reactor.js";
@@ -46,6 +47,8 @@ function log(message: string): void {
 }
 
 export async function runAttached(argv: readonly string[]): Promise<void> {
+  // Consume and remove CONCORDIA_OWNER_STAMP from process.env before any work.
+  const ownerStamp = takeOwnerStampFromEnv(process.env);
   const target = parseAttachArgs(argv);
   const dir = resolveAttachDir({ env: process.env, cwd: target.cwd });
   if (!dir) {
@@ -63,10 +66,10 @@ export async function runAttached(argv: readonly string[]): Promise<void> {
     log(`claude pid ${target.claudePid} is not alive; not attaching`);
     return;
   }
-  await attach(target, dir);
+  await attach(target, dir, ownerStamp);
 }
 
-async function attach(target: AttachTarget, dir: string): Promise<void> {
+async function attach(target: AttachTarget, dir: string, ownerStamp: string | null): Promise<void> {
   const meta = gatherBaseMeta();
   meta.cwd = target.cwd;
   meta.provider = PROVIDERS.claude.name;
@@ -75,6 +78,7 @@ async function attach(target: AttachTarget, dir: string): Promise<void> {
   log(`runtime model=${runtime.model ?? "(unknown)"} effort=${runtime.effort ?? "(unknown)"}`);
   const concordia = await tryRegisterConcordia(meta, PROVIDERS.claude, runtime, {
     transcriptPath: target.transcriptPath,
+    ownerStamp,
     metadata: {
       lictor_mode: ATTACH_MODE,
       claude_session_id: target.claudeSessionId,

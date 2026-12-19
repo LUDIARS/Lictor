@@ -245,6 +245,7 @@ export interface TranscriptTailOptions {
   cwd: string;
   sessionId: string;
   concordiaBaseUrl: string;
+  concordiaHeaders?: () => Record<string, string>;
   provider: ProviderConfig;
   agyLaunch?: AgyLaunch | null;
   /**
@@ -445,7 +446,14 @@ export function startTranscriptTail(opts: TranscriptTailOptions): TranscriptTail
         await opts.transcriptSink.post(kind, payload);
         return;
       }
-      await postFrame(opts.concordiaBaseUrl, opts.sessionId, seq++, kind, payload);
+      await postFrame(
+        opts.concordiaBaseUrl,
+        opts.sessionId,
+        seq++,
+        kind,
+        payload,
+        opts.concordiaHeaders?.(),
+      );
     } catch (error) {
       opts.onRelayError?.(error instanceof Error ? error : new Error(String(error)));
       throw error;
@@ -952,7 +960,12 @@ export function startTranscriptTail(opts: TranscriptTailOptions): TranscriptTail
           // question_id を控えて tool_use id と紐付ける（後で local-resolve 通知に使う）。
           // 登録成功後に onPickerQuestionRegistered を呼び、wrap.ts が「picker 既知 qid」
           // 集合に追加できるようにする（Concordia 起源の質問との三分岐判定に使う）。
-          void postPendingQuestion(opts.concordiaBaseUrl, opts.sessionId, pq).then((qid) => {
+          void postPendingQuestion(
+            opts.concordiaBaseUrl,
+            opts.sessionId,
+            pq,
+            opts.concordiaHeaders?.(),
+          ).then((qid) => {
             if (qid != null && pq.id) questionIdByToolUse.set(pq.id, qid);
             if (qid != null && asPicker) opts.onPickerQuestionRegistered?.(qid);
           });
@@ -965,7 +978,12 @@ export function startTranscriptTail(opts: TranscriptTailOptions): TranscriptTail
           const qid = questionIdByToolUse.get(id);
           if (qid != null) {
             questionIdByToolUse.delete(id);
-            void postResolveQuestion(opts.concordiaBaseUrl, opts.sessionId, qid);
+            void postResolveQuestion(
+              opts.concordiaBaseUrl,
+              opts.sessionId,
+              qid,
+              opts.concordiaHeaders?.(),
+            );
           }
         }
       }
@@ -1013,7 +1031,7 @@ export function startTranscriptTail(opts: TranscriptTailOptions): TranscriptTail
                 question: marker.question,
                 options: marker.options,
                 multiSelect: marker.multiSelect,
-              });
+              }, opts.concordiaHeaders?.());
               if (qid != null) {
                 opts.onAskMarkerPosted?.(qid, marker);
               } else {
@@ -1573,6 +1591,7 @@ async function postFrame(
   seq: number,
   kind: string,
   payload: unknown,
+  extraHeaders?: Record<string, string>,
 ): Promise<void> {
   const url = `${baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/transcript-frame`;
   const ctrl = new AbortController();
@@ -1580,7 +1599,7 @@ async function postFrame(
   try {
     await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...extraHeaders },
       body: JSON.stringify({ seq, kind, payload }),
       signal: ctrl.signal,
     });

@@ -33,6 +33,21 @@ export interface ConcordiaSessionResponse {
   lost_candidates?: Array<Record<string, unknown>>;
   processes?: Array<Record<string, unknown>>;
   process_stream_url?: string;
+  /**
+   * Optional per-session secret issued by Concordia (Stage 6).
+   * Held strictly in memory by ConcordiaClient; never logged or exposed.
+   */
+  session_secret?: string | null;
+}
+
+export interface ConcordiaRegisterOptions {
+  /** Direct-terminal owner stamp; ignored if payload.metadata has concordia_spawn_id. */
+  ownerStamp?: string | null;
+}
+
+export interface ConcordiaProxyResponse {
+  status: number;
+  body: unknown;
 }
 
 export interface ConcordiaChatPayload {

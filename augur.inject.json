@@ -10,7 +10,8 @@
     "src/agy-steps.ts",
     "src/agy-turns.ts",
     "src/pr-submit-outcome.ts",
-    "src/provider.ts"
+    "src/provider.ts",
+    "src/session-secret.ts"
   ],
   "runtime": {
     "autoImport": false

@@ -49,6 +49,7 @@ export class TranscriptSinkError extends Error {
 export interface OrderedTranscriptSinkOptions {
   baseUrl: string;
   sessionId: string;
+  getHeaders?: () => Record<string, string>;
   initialSeq?: number;
   timeoutMs?: number;
   maxAttempts?: number;
@@ -205,7 +206,7 @@ export class OrderedTranscriptSink implements TranscriptFrameSink {
     try {
       response = await this.fetchFn(url, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...this.options.getHeaders?.() },
         body: JSON.stringify({ seq: frame.seq, kind: frame.kind, payload: frame.payload }),
         signal: controller.signal,
       });

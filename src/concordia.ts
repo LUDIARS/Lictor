@@ -4,6 +4,8 @@ import type {
   ConcordiaEventPayload,
   ConcordiaInquiryPayload,
   ConcordiaPersona,
+  ConcordiaProxyResponse,
+  ConcordiaRegisterOptions,
   ConcordiaSessionRegister,
   ConcordiaSessionResponse,
   DeleteSessionResponse,
@@ -15,6 +17,12 @@ import type {
 import { isMissingReportResponse, ReportNotFoundError } from "./report-append-error.js";
 import { requestImplementationBind } from "./implementation-bind.js";
 import { requestDirectLocalPr } from "./pr-submit-proxy.js";
+import {
+  buildRegisterHeaders,
+  buildSessionAuthHeaders,
+  normalizeSessionSecret,
+  redactSecrets,
+} from "./session-secret.js";
 
 const DEFAULT_HOST = "127.0.0.1";
 const SESSION_END_DONE_TIMEOUT_MS = 5_000;
@@ -55,10 +63,45 @@ export interface RegisteredSession {
 }
 
 export class ConcordiaClient {
+  #sessionId: string | null = null;
+  #sessionSecret: string | null = null;
+
   constructor(public readonly cfg: ConcordiaConfig) {}
 
-  async register(payload: ConcordiaSessionRegister): Promise<RegisteredSession> {
-    const res = await this.fetchJson<ConcordiaSessionResponse>("POST", "/v1/sessions", payload);
+  /** True when this client currently holds an in-memory Concordia session secret. */
+  hasSessionSecret(): boolean {
+    return this.#sessionSecret !== null;
+  }
+
+  /**
+   * Return `x-concordia-session-id` + `x-concordia-session-secret` headers for
+   * this client's registered session. Returns `{}` when no secret was issued
+   * (older Concordia) or when `sessionId` does not match the registered id.
+   */
+  sessionAuthHeaders(sessionId?: string): Record<string, string> {
+    if (sessionId !== undefined && this.#sessionId !== null && sessionId !== this.#sessionId) {
+      return {};
+    }
+    return buildSessionAuthHeaders(this.#sessionId, this.#sessionSecret);
+  }
+
+  async register(
+    payload: ConcordiaSessionRegister,
+    options?: ConcordiaRegisterOptions,
+  ): Promise<RegisteredSession> {
+    const headers = buildRegisterHeaders(payload.metadata, options?.ownerStamp);
+    const res = await this.requestJson<ConcordiaSessionResponse>(
+      "POST",
+      "/v1/sessions",
+      payload,
+      {
+        headers,
+        includeSessionAuth: false,
+        redact: [options?.ownerStamp],
+      },
+    );
+    this.#sessionId = payload.id;
+    this.#sessionSecret = normalizeSessionSecret(res.session_secret);
     const persona = res.persona ?? null;
     const roleLabel =
       (res.session?.metadata?.role_label as string | undefined) ??
@@ -167,7 +210,7 @@ export class ConcordiaClient {
     id: string,
     payload: { cwd: string; task: string },
   ): Promise<unknown> {
-    return requestImplementationBind(this.cfg.baseUrl, id, payload);
+    return requestImplementationBind(this.cfg.baseUrl, id, payload, this.sessionAuthHeaders(id));
   }
 
   async controlImplementationService(
@@ -194,7 +237,49 @@ export class ConcordiaClient {
     id: string,
     payload: { repo_path: string; branch?: string },
   ): Promise<unknown> {
-    return requestDirectLocalPr(this.cfg.baseUrl, id, payload);
+    return requestDirectLocalPr(this.cfg.baseUrl, id, payload, this.sessionAuthHeaders(id));
+  }
+
+  async invokeDelegation(id: string, payload: Record<string, unknown>): Promise<unknown> {
+    return this.fetchJson("POST", "/v1/delegation/invoke", {
+      ...payload,
+      parent_session_id: id,
+    });
+  }
+
+  async submitCloudWorkRun(id: string, payload: Record<string, unknown>): Promise<unknown> {
+    return this.fetchJson("POST", "/v1/cloud-work/runs", {
+      ...payload,
+      session_id: id,
+    });
+  }
+
+  async createTaskflowTask(id: string, payload: Record<string, unknown>): Promise<unknown> {
+    return this.fetchJson("POST", "/v1/taskflow/tasks", {
+      ...payload,
+      session_id: id,
+    });
+  }
+
+  async proxyDelegationInvoke(
+    id: string,
+    payload: Record<string, unknown>,
+  ): Promise<ConcordiaProxyResponse> {
+    return this.proxySessionPost(id, "/v1/delegation/invoke", payload, "parent_session_id");
+  }
+
+  async proxyCloudWorkRun(
+    id: string,
+    payload: Record<string, unknown>,
+  ): Promise<ConcordiaProxyResponse> {
+    return this.proxySessionPost(id, "/v1/cloud-work/runs", payload, "session_id");
+  }
+
+  async proxyTaskflowTask(
+    id: string,
+    payload: Record<string, unknown>,
+  ): Promise<ConcordiaProxyResponse> {
+    return this.proxySessionPost(id, "/v1/taskflow/tasks", payload, "session_id");
   }
 
   /**
@@ -253,6 +338,37 @@ export class ConcordiaClient {
     return new LivenessHandle(this.cfg, id, enrollment, onMessage, onDisconnect);
   }
 
+  private async proxySessionPost(
+    sessionId: string,
+    path: string,
+    payload: Record<string, unknown>,
+    idField: "session_id" | "parent_session_id",
+  ): Promise<ConcordiaProxyResponse> {
+    const url = `${this.cfg.baseUrl}${path}`;
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      ...this.sessionAuthHeaders(sessionId),
+    };
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...payload, [idField]: sessionId }),
+      });
+    } catch (err) {
+      const msg = redactSecrets(err instanceof Error ? err.message : String(err), [this.#sessionSecret]);
+      throw new Error(`Concordia POST ${path}: ${msg}`);
+    }
+    const rawText = redactSecrets(await res.text(), [this.#sessionSecret]);
+    if (!rawText) return { status: res.status, body: {} };
+    try {
+      return { status: res.status, body: JSON.parse(rawText) as unknown };
+    } catch {
+      return { status: res.status, body: { error: rawText.slice(0, 200) } };
+    }
+  }
+
   private async fetchJson<T>(
     method: string,
     path: string,
@@ -260,20 +376,54 @@ export class ConcordiaClient {
     signal?: AbortSignal,
     diagnoseMissingReport = false,
   ): Promise<T> {
+    return this.requestJson<T>(method, path, body, {
+      signal,
+      diagnoseMissingReport,
+      includeSessionAuth: true,
+    });
+  }
+
+  private async requestJson<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    opts: {
+      headers?: Record<string, string>;
+      signal?: AbortSignal;
+      diagnoseMissingReport?: boolean;
+      includeSessionAuth?: boolean;
+      redact?: ReadonlyArray<string | null | undefined>;
+    } = {},
+  ): Promise<T> {
     const url = `${this.cfg.baseUrl}${path}`;
+    const mergedHeaders: Record<string, string> = {
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(opts.includeSessionAuth !== false ? this.sessionAuthHeaders() : {}),
+      ...opts.headers,
+    };
     const init: RequestInit = {
       method,
-      headers: body !== undefined ? { "content-type": "application/json" } : undefined,
+      headers: Object.keys(mergedHeaders).length > 0 ? mergedHeaders : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal,
+      signal: opts.signal,
     };
-    const res = await fetch(url, init);
+    const secretsToRedact = [this.#sessionSecret, ...(opts.redact ?? [])];
+    let res: Response;
+    try {
+      res = await fetch(url, init);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      const safe = redactSecrets(raw, secretsToRedact);
+      if (safe !== raw) throw new Error(safe);
+      throw err;
+    }
     const text = await res.text();
     if (!res.ok) {
-      if (diagnoseMissingReport && isMissingReportResponse(res.status, text)) {
+      if (opts.diagnoseMissingReport && isMissingReportResponse(res.status, text)) {
         throw new ReportNotFoundError();
       }
-      throw new Error(`Concordia ${method} ${path}: HTTP ${res.status} ${text.slice(0, 200)}`);
+      const safePreview = redactSecrets(text.slice(0, 200), secretsToRedact);
+      throw new Error(`Concordia ${method} ${path}: HTTP ${res.status} ${safePreview}`);
     }
     if (!text) return {} as T;
     try {

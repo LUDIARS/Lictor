@@ -36,6 +36,9 @@
 | POST | `/v1/implementation-tools/service` | `{service_code, action, note?}` | testing claim → Excubitor control → release を一括実行 |
 | POST | `/v1/implementation-tools/review` | — | Revisor local PR を初回提出または再審査 |
 | POST | `/v1/pr/submit` | `{repo_path, branch?}` | 対象 checkout の local PR を Cc 経由で提出。Cc から応答を取得できなければ 502 `{"error":"pr_submission_result_unknown"}` |
+| POST | `/v1/delegation/invoke` | 委託要求 JSON | `parent_session_id` を自セッションに刻印し、メモリ保持中の `x-concordia-session-id` / `x-concordia-session-secret` を添えて Concordia `POST /v1/delegation/invoke` へ中継（未登録時 503） |
+| POST | `/v1/cloud-work/runs` | クラウド投入 JSON | `session_id` を自セッションに刻印し、秘密ヘッダーを添えて Concordia `POST /v1/cloud-work/runs` へ中継（未登録時 503） |
+| POST | `/v1/taskflow/tasks` | タスク作成 JSON | `session_id` を自セッションに刻印し、秘密ヘッダーを添えて Concordia `POST /v1/taskflow/tasks` へ中継（未登録時 503） |
 | GET | `/v1/transcript` | `?limit=N&raw=0\|1` | ラップ中 CLI の transcript（Claude/Codex JSONL）。`limit` 1–500（既定 50）。`raw=1` でパース済オブジェクト、既定は slim frame。`{path, available, total_lines, returned, frames\|lines}`。transcript-tail 非活性時 503 |
 
 ## 日報追記の診断

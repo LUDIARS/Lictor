@@ -14,6 +14,7 @@ import { concordiaSpawnSessionMetadata } from "./spawn-context.js";
 import { delegationSessionMetadata } from "./delegation-inject.js";
 import { gatherRepoStat } from "./stat.js";
 import { withRepoOrigin } from "./repo-origin.js";
+import { redactSecrets } from "./session-secret.js";
 import type { ProviderConfig } from "./provider.js";
 import type { ProviderRuntimeMetadata } from "./provider-runtime-metadata.js";
 
@@ -29,6 +30,8 @@ export interface ConcordiaSlot {
   roleLabel: string | null;
   /** Opened right after registration; wrap.ts attaches the reactor once ctx is built. */
   channel: SessionChannel;
+  /** Session auth headers backed by in-memory session_secret (never serializes raw secret). */
+  getSessionAuthHeaders: () => Record<string, string>;
 }
 
 export async function unregisterConcordiaSession(concordia: ConcordiaSlot | null): Promise<void> {
@@ -45,12 +48,16 @@ export async function unregisterConcordiaSession(concordia: ConcordiaSlot | null
   }
 }
 
-/** 登録の追加指定 (bridge attach 用)。 pty ラップでは使わない。 */
+/** 登録の追加指定 (bridge attach・端末起動の本人の印・テスト用 env)。 */
 export interface ConcordiaRegistrationExtras {
   /** claude が書いている transcript JSONL。 分かっているときだけ渡す。 */
   transcriptPath?: string | null;
   /** metadata に足す値。 既定の値より後に重ねる。 */
   metadata?: Record<string, unknown>;
+  /** 端末起動時に取り出した本人の印。 enrollment === null のときだけヘッダー送信する。 */
+  ownerStamp?: string | null;
+  /** 登録判定に使う env (既定は process.env)。 */
+  env?: NodeJS.ProcessEnv;
 }
 
 export async function tryRegisterConcordia(
@@ -59,38 +66,43 @@ export async function tryRegisterConcordia(
   runtimeMetadata: ProviderRuntimeMetadata,
   extras: ConcordiaRegistrationExtras = {},
 ): Promise<ConcordiaSlot | null> {
-  const cfg = loadConcordiaConfig();
+  const env = extras.env ?? process.env;
+  const cfg = loadConcordiaConfig(env);
   if (!cfg.enabled) return null;
   const client = new ConcordiaClient(cfg);
   const id = `lictor-${randomUUID()}`;
+  const spawnMetadata = concordiaSpawnSessionMetadata(env);
+  const enrollment = spawnMetadata.concordia_spawn_id ?? null;
+  const ownerStamp = enrollment === null ? (extras.ownerStamp ?? null) : null;
   try {
     const stat0 = gatherRepoStat(meta.cwd);
-    const spawnMetadata = concordiaSpawnSessionMetadata(process.env);
-    const enrollment = spawnMetadata.concordia_spawn_id ?? null;
-    const registered = await client.register(withRepoOrigin({
-      id,
-      provider: provider.concordiaProvider,
-      repo_path: meta.cwd,
-      host: meta.hostname,
-      branch: stat0.branch ?? undefined,
-      ...(extras.transcriptPath ? { transcript_path: extras.transcriptPath } : {}),
-      metadata: {
-        lictor_pid: meta.lictor_pid,
-        parent_pid: meta.parent_pid,
-        wt_session: meta.wt_session,
-        start_iso: meta.start_iso,
-        platform: meta.platform,
-        wrapped_by: "lictor",
-        ...runtimeMetadata,
-        // delegation spawn 由来なら run 識別子を載せる。Concordia が run↔子セッションを
-        // 決定的に紐付け (child_session_id を焼く) → inject / 外注リスト紐付けが機能する。
-        ...delegationSessionMetadata(process.env),
-        // Cc からの interactive spawn なら一意 id + cwd 指定有無を返す。
-        // Concordia はこれを根拠に対象セッションだけへ project 特定 instruction を inject する。
-        ...spawnMetadata,
-        ...extras.metadata,
-      },
-    }));
+    const registered = await client.register(
+      withRepoOrigin({
+        id,
+        provider: provider.concordiaProvider,
+        repo_path: meta.cwd,
+        host: meta.hostname,
+        branch: stat0.branch ?? undefined,
+        ...(extras.transcriptPath ? { transcript_path: extras.transcriptPath } : {}),
+        metadata: {
+          lictor_pid: meta.lictor_pid,
+          parent_pid: meta.parent_pid,
+          wt_session: meta.wt_session,
+          start_iso: meta.start_iso,
+          platform: meta.platform,
+          wrapped_by: "lictor",
+          ...runtimeMetadata,
+          // delegation spawn 由来なら run 識別子を載せる。Concordia が run↔子セッションを
+          // 決定的に紐付け (child_session_id を焼く) → inject / 外注リスト紐付けが機能する。
+          ...delegationSessionMetadata(env),
+          // Cc からの interactive spawn なら一意 id + cwd 指定有無を返す。
+          // Concordia はこれを根拠に対象セッションだけへ project 特定 instruction を inject する。
+          ...spawnMetadata,
+          ...extras.metadata,
+        },
+      }),
+      ownerStamp ? { ownerStamp } : undefined,
+    );
     const report = createInjectReporter(
       () => ({ client, sessionId: registered.id }),
       provider.name,
@@ -109,10 +121,12 @@ export async function tryRegisterConcordia(
       persona: registered.persona,
       roleLabel: registered.roleLabel,
       channel,
+      getSessionAuthHeaders: () => client.sessionAuthHeaders(registered.id),
     };
   } catch (err) {
+    const safeMessage = redactSecrets((err as Error).message, [ownerStamp]);
     process.stderr.write(
-      `lictor: Concordia registration failed (${(err as Error).message}); ` +
+      `lictor: Concordia registration failed (${safeMessage}); ` +
         `continuing without coordinator integration.\n`,
     );
     return null;

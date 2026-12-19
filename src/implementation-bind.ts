@@ -27,11 +27,15 @@ export function unknownImplementationBind(): ImplementationBindProxyError {
 
 /** Session stamping belongs here; Cc alone resolves and commits the binding. */
 export async function requestImplementationBind(
-  baseUrl: string, sessionId: string, payload: { cwd: string; task: string },
+  baseUrl: string,
+  sessionId: string,
+  payload: { cwd: string; task: string },
+  extraHeaders?: Record<string, string>,
 ): Promise<unknown> {
   try {
     const response = await fetch(`${baseUrl}/v1/implementation-tools/bind`, {
-      method: "POST", headers: { "content-type": "application/json" },
+      method: "POST",
+      headers: { "content-type": "application/json", ...extraHeaders },
       body: JSON.stringify({ ...payload, session_id: sessionId }),
     });
     const body: unknown = await response.json();

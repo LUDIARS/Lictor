@@ -41,6 +41,7 @@ export interface StartCodexAppServerSessionOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   concordiaBaseUrl?: string;
+  concordiaHeaders?: () => Record<string, string>;
   lictorSessionId?: string;
   sink?: TranscriptFrameSink;
   lictorVersion: string;
@@ -118,6 +119,7 @@ function createOrderedSink(options: StartCodexAppServerSessionOptions): Transcri
   return new OrderedTranscriptSink({
     baseUrl: options.concordiaBaseUrl,
     sessionId: options.lictorSessionId,
+    getHeaders: options.concordiaHeaders,
     timeoutMs: options.transcriptTimeoutMs,
     maxAttempts: options.transcriptMaxAttempts,
     retryBaseMs: options.transcriptRetryBaseMs,

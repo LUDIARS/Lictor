@@ -33,13 +33,21 @@ function parseRun(value: unknown): CollaborationRun {
     parent_session_id: value.parent_session_id, child_session_id: value.child_session_id };
 }
 
-export function createCollaborationTransport(baseUrl: string, fetchFn: typeof fetch = fetch): CollaborationTransport {
+export function createCollaborationTransport(
+  baseUrl: string,
+  fetchFn: typeof fetch = fetch,
+  getHeaders?: () => Record<string, string>,
+): CollaborationTransport {
   async function request(path: string, signal: AbortSignal, body?: unknown): Promise<unknown> {
     let response: Response;
+    const authHeaders = getHeaders?.() ?? {};
+    const headers: Record<string, string> = body === undefined
+      ? { ...authHeaders }
+      : { "content-type": "application/json", ...authHeaders };
     try {
       response = await fetchFn(`${baseUrl}${path}`, {
         method: body === undefined ? "GET" : "POST",
-        headers: body === undefined ? undefined : { "content-type": "application/json" },
+        headers: Object.keys(headers).length > 0 ? headers : undefined,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
       });

@@ -251,6 +251,7 @@ export async function postPendingQuestion(
   baseUrl: string,
   sessionId: string,
   pq: PendingQuestion,
+  extraHeaders?: Record<string, string>,
 ): Promise<number | null> {
   const url = `${baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/pending-question`;
   const ctrl = new AbortController();
@@ -258,7 +259,7 @@ export async function postPendingQuestion(
   try {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...extraHeaders },
       body: JSON.stringify({ question: pq.question, options: pq.options, multi_select: pq.multiSelect === true }),
       signal: ctrl.signal,
     });
@@ -291,6 +292,7 @@ export async function postAnswerQuestion(
   baseUrl: string,
   sessionId: string,
   body: AnswerQuestionBody,
+  extraHeaders?: Record<string, string>,
 ): Promise<boolean> {
   const url = `${baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/answer-question`;
   const ctrl = new AbortController();
@@ -298,7 +300,7 @@ export async function postAnswerQuestion(
   try {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...extraHeaders },
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -319,12 +321,17 @@ export async function postResolveQuestion(
   baseUrl: string,
   sessionId: string,
   questionId: number,
+  extraHeaders?: Record<string, string>,
 ): Promise<void> {
   const url = `${baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/pending-question/${questionId}/resolve`;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), POST_TIMEOUT_MS);
   try {
-    await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal });
+    await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...extraHeaders },
+      signal: ctrl.signal,
+    });
   } catch {
     // best-effort
   } finally {

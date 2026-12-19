@@ -657,6 +657,35 @@ async function handle(
     return;
   }
 
+  // Session-authenticated Concordia proxies (Stage 6): stamp this session's id
+  // authoritatively and attach in-memory x-concordia-session-id +
+  // x-concordia-session-secret without exposing the secret to wrapped children.
+  if (
+    method === "POST"
+    && (url === "/v1/delegation/invoke" || url === "/v1/cloud-work/runs" || url === "/v1/taskflow/tasks")
+  ) {
+    if (!ctx.concordia || !ctx.sessionId) {
+      return writeJson(res, 503, { error: "Concordia not registered for this session" });
+    }
+    const body = await readJson(req);
+    if (!body.ok) return writeJson(res, 400, { error: body.error });
+    const raw = body.value;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return writeJson(res, 400, { error: "JSON object body required" });
+    }
+    const payload = raw as Record<string, unknown>;
+    try {
+      const reply = url === "/v1/delegation/invoke"
+        ? await ctx.concordia.proxyDelegationInvoke(ctx.sessionId, payload)
+        : url === "/v1/cloud-work/runs"
+          ? await ctx.concordia.proxyCloudWorkRun(ctx.sessionId, payload)
+          : await ctx.concordia.proxyTaskflowTask(ctx.sessionId, payload);
+      return writeJson(res, reply.status, reply.body);
+    } catch {
+      return writeJson(res, 502, { error: "concordia_proxy_failed" });
+    }
+  }
+
   // Pull the wrapped agent's recent transcript. transcript-tail normally only
   // *pushes* frames to Concordia; this lets a local caller (e.g. a delegation
   // monitor) ask "what is this session doing right now?" without parsing the
@@ -789,11 +818,12 @@ async function handle(
     const pqs = extractPendingQuestions(payload.questions);
     const baseUrl = ctx.concordia.cfg.baseUrl;
     const sid = ctx.sessionId;
+    const authHeaders = ctx.concordia.sessionAuthHeaders?.(sid);
     // deny を返さない起動 (= picker を開かせる) では投稿完了を待つ必要がない。
     // picker をネットワーク往復で待たせないよう fire-and-forget のままにする。
     if (ctx.askUserQuestionDisabled !== true) {
       for (const pq of pqs) {
-        void postPendingQuestion(baseUrl, sid, pq);
+        void postPendingQuestion(baseUrl, sid, pq, authHeaders);
       }
       return writeJson(res, 200, { ok: true, count: pqs.length, ask_user_question_disabled: false });
     }
@@ -802,7 +832,7 @@ async function handle(
     // 投稿が落ちたまま deny すると質問がどこにも出ないままセッションが黙って
     // 止まる (この PR が潰そうとしている事故そのもの)。 1 件も登録できなければ
     // fail-open して picker を開かせる。
-    const posted = await Promise.all(pqs.map((pq) => postPendingQuestion(baseUrl, sid, pq)));
+    const posted = await Promise.all(pqs.map((pq) => postPendingQuestion(baseUrl, sid, pq, authHeaders)));
     const registered = posted.filter((qid) => qid != null).length;
     if (registered === 0 && pqs.length > 0) {
       process.stderr.write(

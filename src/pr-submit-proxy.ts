@@ -12,13 +12,14 @@ export async function requestDirectLocalPr(
   baseUrl: string,
   sessionId: string,
   payload: { repo_path: string; branch?: string },
+  extraHeaders?: Record<string, string>,
 ): Promise<unknown> {
   let response: Response;
   let text: string;
   try {
     response = await fetch(`${baseUrl}${CONCORDIA_PR_PATH}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...extraHeaders },
       body: JSON.stringify({ ...payload, session_id: sessionId }),
       signal: AbortSignal.timeout(CONCORDIA_PR_DEADLINE_MS),
       redirect: "error",

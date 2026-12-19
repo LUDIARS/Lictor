@@ -59,6 +59,9 @@ const out = {
   chatNoConcordia: await post("/v1/chat", { channel: "team", text: "hi" }),
   eventNoConcordia: await post("/v1/event", { kind: "test" }),
   conflictsNoConcordia: await get("/v1/conflicts?repo=E:/x"),
+  delegationNoConcordia: await post("/v1/delegation/invoke", { call_name: "neon" }),
+  cloudWorkNoConcordia: await post("/v1/cloud-work/runs", { attemptId: "a1" }),
+  taskflowNoConcordia: await post("/v1/taskflow/tasks", { title: "t" }),
   skillEmpty: await get("/v1/skill"),
   skillWrite: await post("/v1/skill", {
     name: "smoke-test",

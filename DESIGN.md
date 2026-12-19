@@ -4,6 +4,17 @@ Implementation binding relay: [LI-BIND-01](spec/feature/implementation-bind.md)
 keeps Cc as the state owner and preserves safe rejection versus unknown-result
 semantics across the sidecar. It does not retry writes automatically.
 
+Session secret & owner stamp (`actio:ac7a1717-06f5-43c6-b291-168cd44fb1e1`):
+on startup Lictor consumes `CONCORDIA_OWNER_STAMP` (≥ 32 chars) from `process.env`
+case-insensitively before spawning any child process and sends it as
+`x-concordia-owner-stamp` only on direct terminal `POST /v1/sessions`
+registrations (never when `concordia_spawn_id` is set). Any `session_secret`
+returned by `POST /v1/sessions` stays in private memory inside `ConcordiaClient`
+and is attached as `x-concordia-session-id` + `x-concordia-session-secret` to
+subsequent Concordia requests (including sidecar proxies `/v1/delegation/invoke`,
+`/v1/cloud-work/runs`, and `/v1/taskflow/tasks`), never written to disk, logs,
+HTTP responses, or child environments.
+
 ## Problem statement
 
 Claude Code's TUI captures subprocess stdout. Any OSC escape sequence emitted

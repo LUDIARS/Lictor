@@ -165,6 +165,33 @@
       "module": "src/contracts/startup-dialog.contract.ts",
       "mode": "observe",
       "sample": 1
+    },
+    {
+      "id": "C-21",
+      "criterion": "C-21 takeOwnerStampFromEnv(env): CONCORDIA_OWNER_STAMP を大文字小文字無視で全キー削除し、32 文字以上かつ制御文字無しの値だけ返し短すぎる・空は null にする",
+      "symbol": "takeOwnerStampFromEnv",
+      "file": "src/session-secret.ts",
+      "module": "src/contracts/owner-stamp-env.contract.ts",
+      "mode": "observe",
+      "sample": 1
+    },
+    {
+      "id": "C-22",
+      "criterion": "C-22 buildRegisterHeaders(metadata, ownerStamp): concordia_spawn_id の無い直接端末起動かつ有効な 32 文字以上の印のときだけ x-concordia-owner-stamp を添える",
+      "symbol": "buildRegisterHeaders",
+      "file": "src/session-secret.ts",
+      "module": "src/contracts/register-headers.contract.ts",
+      "mode": "observe",
+      "sample": 1
+    },
+    {
+      "id": "C-23",
+      "criterion": "C-23 buildSessionAuthHeaders(sessionId, sessionSecret): session_id と有効な session_secret が両方あるときだけ x-concordia-session-id と x-concordia-session-secret の組を返す",
+      "symbol": "buildSessionAuthHeaders",
+      "file": "src/session-secret.ts",
+      "module": "src/contracts/session-auth-headers.contract.ts",
+      "mode": "observe",
+      "sample": 1
     }
   ]
 }

@@ -102,6 +102,7 @@ import {
 } from "./codex-launch-policy.js";
 import { readCodexConfigText } from "./codex-config-file.js";
 import { pinSessionIdentityEnv } from "./session-identity-env.js";
+import { stripOwnerStampEnv, takeOwnerStampFromEnv } from "./session-secret.js";
 
 export type CodexTransport = "app-server" | "legacy";
 
@@ -249,6 +250,9 @@ export function stripChildSessionEnv(
 }
 
 export async function runWrapped(args: string[], provider: ProviderConfig = PROVIDERS.claude): Promise<void> {
+  // Consume CONCORDIA_OWNER_STAMP once at startup and strip every case-variant
+  // key from process.env before any wrapped AI child process can inherit it.
+  const ownerStamp = takeOwnerStampFromEnv(process.env);
   const meta = gatherBaseMeta();
   meta.provider = provider.name;
   const runtimeMetadata = providerRuntimeMetadata(provider.name, args);
@@ -256,7 +260,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   // Concordia registration — best-effort. A failure here downgrades to v0.0
   // behavior (no persona, no auto-stat, no liveness) but does NOT block the
   // wrapped session from starting.
-  const concordia = await tryRegisterConcordia(meta, provider, runtimeMetadata);
+  const concordia = await tryRegisterConcordia(meta, provider, runtimeMetadata, { ownerStamp });
 
   if (concordia) {
     meta.session_id = concordia.id;
@@ -630,7 +634,11 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
       });
     const collaboration = new SessionCollaboration(concordia.id,
       process.env.CONCORDIA_DELEGATION_RUN_ID?.trim() || null,
-      createCollaborationTransport(concordia.client.cfg.baseUrl),
+      createCollaborationTransport(
+        concordia.client.cfg.baseUrl,
+        fetch,
+        () => concordia.client.sessionAuthHeaders(),
+      ),
       text => dispatch({ type: "session.inject", target_session_id: concordia.id,
         text, source: "auto:collaboration" }));
     ctx.collaboration = collaboration;
@@ -690,18 +698,20 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   // Session identity is pinned to this process's own registered id. Without a
   // registration (Concordia down/restarting) the inherited id of whichever
   // session launched us must be dropped, never passed through.
-  const env: NodeJS.ProcessEnv = pinSessionIdentityEnv(
-    stripChildSessionEnv(
-      {
-        ...process.env,
-        LICTOR_PORT: String(sidecar.port),
-        LICTOR_PID: String(process.pid),
-        LICTOR_SESSION_START: meta.start_iso,
-        LICTOR_PROVIDER: provider.name,
-      },
-      provider,
+  const env: NodeJS.ProcessEnv = stripOwnerStampEnv(
+    pinSessionIdentityEnv(
+      stripChildSessionEnv(
+        {
+          ...process.env,
+          LICTOR_PORT: String(sidecar.port),
+          LICTOR_PID: String(process.pid),
+          LICTOR_SESSION_START: meta.start_iso,
+          LICTOR_PROVIDER: provider.name,
+        },
+        provider,
+      ),
+      concordia?.id ?? null,
     ),
-    concordia?.id ?? null,
   );
   // この起動だけの指定。 子の中で起動する別の wrapper へ引き継がせない。
   delete env[INITIAL_PROMPT_ENV];
@@ -869,6 +879,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
         cwd: meta.cwd,
         env,
         concordiaBaseUrl: concordia?.client.cfg.baseUrl,
+        concordiaHeaders: concordia ? () => concordia.client.sessionAuthHeaders() : undefined,
         lictorSessionId: concordia?.id,
         sink: standaloneSink,
         lictorVersion: LICTOR_VERSION,
@@ -1059,6 +1070,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
       cwd: meta.cwd,
       sessionId: concordia.id,
       concordiaBaseUrl,
+      concordiaHeaders: () => concordia.client.sessionAuthHeaders(),
       provider,
       agyLaunch,
       expectedCodexThreadId,
@@ -1131,12 +1143,22 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
         pendingQuestionGate.resolveQuestion(markerGateId(qid));
         // 記録できなければ (Concordia 不通 / ボタン回答と競合して 409) 従来どおり
         // resolve だけ通知し、 古いボタンは失効させる。
-        void postAnswerQuestion(concordiaBaseUrl, concordia.id, body).then((ok) => {
+        void postAnswerQuestion(
+          concordiaBaseUrl,
+          concordia.id,
+          body,
+          concordia.client.sessionAuthHeaders(),
+        ).then((ok) => {
           if (!ok) {
             // 409 なら別経路の回答イベントを受け取る余地を残す。通信失敗の場合も
             // 抑止印を残す理由はない。
             locallyAnsweredMarkerQuestionIds.delete(qid);
-            void postResolveQuestion(concordiaBaseUrl, concordia.id, qid);
+            void postResolveQuestion(
+              concordiaBaseUrl,
+              concordia.id,
+              qid,
+              concordia.client.sessionAuthHeaders(),
+            );
           }
         });
       },
