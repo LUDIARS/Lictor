@@ -39,6 +39,8 @@ struct PermissionRuntimeOptions {
     std::shared_ptr<PermissionNotifications> notifications;
     std::function<std::vector<PermissionRuleLayer>(const std::string& cwd)> load_layers;
     std::function<std::int64_t()> now;
+    // Runs the card's post after handle_notification has answered. Unset: posted before it answers.
+    std::function<void(std::function<void()>)> defer_post;
 };
 
 struct CheckPayload {
@@ -73,7 +75,8 @@ public:
 
     // PreToolUse: record the observation and release the hook (never decides).
     CheckOutcome observe_check(const CheckPayload& payload);
-    // Notification hook. Blocks on the Concordia post (an `await`).
+    // Notification hook. With defer_post, `posted` says that a card is on its way; a failed post is in
+    // the permission audit. Without it, blocks on the Concordia post (an `await`).
     NotificationOutcome handle_notification(const Json& message);
     // Remote answer to a notification card: keystrokes into the TUI.
     AnswerOutcome answer(const std::string& request_id, const Json& decision);
@@ -81,6 +84,9 @@ public:
 
 private:
     const std::vector<PermissionRuleLayer>& rule_layers();
+    // True once Concordia took the card. Drops the observation when it did not.
+    bool post_card(const PermissionRequestFn& concordia, const std::string& session_id,
+                   const PermissionObservation& observation, const std::string& outcome, const std::string& text);
     void record(const PermissionObservation& observation, const std::string& outcome,
                 const std::optional<std::string>& message = std::nullopt,
                 const std::optional<std::string>& decision = std::nullopt);
@@ -89,6 +95,7 @@ private:
     std::shared_ptr<PermissionAuditWriter> audit_;
     std::function<std::vector<PermissionRuleLayer>(const std::string&)> load_layers_;
     std::function<std::int64_t()> now_;
+    std::function<void(std::function<void()>)> defer_post_;
     std::optional<std::vector<PermissionRuleLayer>> layers_;
 };
 

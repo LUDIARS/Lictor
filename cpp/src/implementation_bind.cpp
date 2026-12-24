@@ -8,6 +8,7 @@
 namespace lictor {
 
 namespace {
+constexpr int kDeadlineMs = 30'000;  // Concordia runs git (at most 20 s), then saves the binding
 const std::set<std::string> kStages = {"session", "workspace", "repository", "project", "persistence"};
 const std::set<std::string> kReasons = {
     "session_not_found", "session_inactive", "invalid_task",          "workspace_denied", "invalid_cwd",
@@ -29,7 +30,7 @@ Json request_implementation_bind(const std::string& base_url, const std::string&
                                  const std::string& task) {
     try {
         const auto res = http::post_json(base_url + "/v1/implementation-tools/bind",
-                                         Json::object({{"cwd", cwd}, {"task", task}, {"session_id", session_id}}));
+                                         Json::object({{"cwd", cwd}, {"task", task}, {"session_id", session_id}}), kDeadlineMs);
         const auto body = js::parse(res.body);
         if (!body || !body->is_object()) throw unknown_implementation_bind();
         if (res.ok()) return *body;

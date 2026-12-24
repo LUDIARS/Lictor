@@ -2,6 +2,7 @@
 // src/collaboration-transport.ts
 #include "lictor/collaboration_transport.hpp"
 
+#include "lictor/concordia.hpp"
 #include "lictor/rt.hpp"
 
 namespace lictor {
@@ -89,7 +90,7 @@ private:
         http::Request req;
         req.method = get ? "GET" : "POST";
         if (!get) req.body = js::stringify(*body);  // content-type: application/json
-        req.timeout_ms = 8'000;
+        req.timeout_ms = kRelayTimeoutMs;
         http::Response response;
         try {
             if (signal.aborted()) throw http::NetworkError("aborted");

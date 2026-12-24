@@ -79,7 +79,7 @@ binding-write
 
 ### 切り替え
 
-今の口は終わるまで答えない。C++ 版 (19856b0) では Concordia への要求に期限が無く、既定の 10 分まで待つ。
+今の口は終わるまで答えない。C++ 版は Concordia を最長 30 秒待つ。
 
 ## work.service.operate
 
@@ -143,7 +143,7 @@ service-operate
 
 | 項目 | 内容 |
 |---|---|
-| 今の口 | Concordia の同じ path へ中継し、終わるまで答えない。応答は 200 で `{ok, reason?, control?}`。中継に期限が無い |
+| 今の口 | Concordia の同じ path へ中継し、終わるまで答えない。応答は 200 で `{ok, reason?, control?}`。Lictor は最長 150 秒待つ (Concordia は 120 秒であきらめる) |
 | 今の相手 | 中の AI (`lictor cli implement service`) |
 | 変わること | 手順を Lictor の中へ移し (2026-12-22 の決定。Concordia の `spec/plan/2026-12-22-lictor-execution-side.md` の L1)、段ごとに返す。Concordia が 120 秒であきらめてビルドの結果を失うことが無くなる |
 | 並べて動かす間 | 運び方が決まるまで今の口と今の応答の形を残す。`claim` と `reason` の新しい語は、今の応答に足してよい |
@@ -194,7 +194,7 @@ review-submit
 
 ### 切り替え
 
-今の口は Concordia へ中継して終わるまで待つ。期限が無く、相手の 4xx も 500 になる。C++ 版の Concordia にはこの口が無いので、
+今の口は Concordia へ中継して終わるまで待つ。最長 120 秒待ち、相手の 4xx は 500 になる。C++ 版の Concordia にはこの口が無いので、
 [`work.pr.submit`](#workprsubmit) と同じ `POST /v1/prs/local/direct` を使う形へ寄せる。
 
 ## work.pr.submit

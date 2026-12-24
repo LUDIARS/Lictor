@@ -2,8 +2,12 @@
 // Parity + sidecar tests for the C++ prototype. No framework: ctest runs this
 // binary and a non-zero exit fails the build.
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <fstream>
+#include <future>
+#include <memory>
 #include <sstream>
 #include <mutex>
 #include <stdexcept>
@@ -24,6 +28,7 @@
 #include "lictor/text.hpp"
 #include "lictor/version.hpp"
 #include "portus/event_loop.hpp"
+#include "portus/http.hpp"
 #include "portus/json.hpp"
 #include "portus/net.hpp"
 
@@ -352,6 +357,89 @@ void sidecar_routes() {
     sidecar->close();
 }
 
+// A Concordia that takes every request and does not answer until release().
+class SilentConcordia {
+public:
+    SilentConcordia() {
+        portus::HttpServerOptions options;
+        options.worker_threads = 16;
+        const portus::Handler silent = [this](portus::RequestContext&) -> portus::Reply {
+            std::unique_lock lock(mu_);
+            ++requests_;
+            cv_.notify_all();
+            cv_.wait(lock, [this] { return released_; });
+            return portus::Reply(200, "{}");
+        };
+        for (const char* path : {"/v1/chat", "/v1/sessions/{id}/event", "/v1/sessions/{id}/permission-request"})
+            options.routes.emplace_back("POST", path, silent);
+        server_ = std::make_unique<portus::HttpServer>(lictor::rt::loop(), std::move(options));
+        port = server_->listen(0, "127.0.0.1");
+    }
+    ~SilentConcordia() {
+        {
+            std::lock_guard lock(mu_);
+            released_ = true;
+        }
+        cv_.notify_all();
+        server_->close();
+    }
+    bool wait_requests(int n) {
+        std::unique_lock lock(mu_);
+        return cv_.wait_for(lock, std::chrono::seconds(5), [&] { return requests_ >= n; });
+    }
+    int port = 0;
+
+private:
+    std::mutex mu_;
+    std::condition_variable cv_;
+    int requests_ = 0;
+    bool released_ = false;
+    std::unique_ptr<portus::HttpServer> server_;
+};
+
+// Relays that wait on a Concordia that does not answer end by themselves and leave room for the rest.
+void relays_do_not_block_the_sidecar() {
+    using clock = std::chrono::steady_clock;
+    const auto ms_since = [](clock::time_point t) {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t).count();
+    };
+    SilentConcordia concordia;
+    auto ctx = std::make_shared<lictor::SidecarContext>();
+    ctx->session_id = "s1";
+    lictor::ConcordiaConfig cfg;
+    cfg.base_url = "http://127.0.0.1:" + std::to_string(concordia.port);
+    ctx->concordia = std::make_shared<lictor::ConcordiaClient>(cfg);
+    ctx->permission_audit = std::make_shared<lictor::PermissionAuditWriter>(
+        lictor::PermissionAuditWriter{[](const lictor::PermissionAuditEntry&) {}});
+    const auto sidecar = lictor::start_sidecar(ctx);
+    const std::string base = "http://127.0.0.1:" + std::to_string(sidecar->port);
+    const auto post = [&](const std::string& path, const std::string& body) {
+        portus::FetchRequest req;
+        req.method = "POST";
+        req.body = body;
+        return portus::fetch(base + path, req);
+    };
+
+    auto start = clock::now();
+    std::vector<std::future<int>> relays;
+    for (int i = 0; i < 8; ++i)
+        relays.push_back(std::async(std::launch::async, [&] { return post("/v1/chat", R"({"channel":"system","text":"x"})").status; }));
+    check(concordia.wait_requests(8), "eight relays wait on Concordia");
+    const auto asked = clock::now();
+    check(portus::fetch(base + "/v1/health").status == 200 && ms_since(asked) < 1000, "health answers while eight relays wait");
+    const auto busy = post("/v1/event", R"({"kind":"x"})");
+    check(busy.status == 503 && busy.body == R"({"error":"relay_busy"})", "a ninth relay is refused: " + busy.body);
+    for (auto& r : relays) check(r.get() >= 500, "a relay without an answer fails");
+    check(ms_since(start) < 6000, "a relay ends at its own deadline");
+
+    start = clock::now();
+    const auto card = post("/v1/internal/notification", R"({"message":"Claude needs your permission to use Bash"})");
+    check(card.status == 200 && ms_since(start) < 1000 && card.body.find("\"posted\":true") != std::string::npos,
+          "the notification hook is answered before the card is posted: " + card.body);
+    check(concordia.wait_requests(9), "the card is posted");
+    sidecar->close();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -365,6 +453,7 @@ int main(int argc, char** argv) {
     file_helpers();
     process_helpers();
     sidecar_routes();
+    relays_do_not_block_the_sidecar();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

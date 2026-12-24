@@ -1,6 +1,8 @@
 // Domain: session-coordination
 #include "lictor/sidecar.hpp"
 
+#include <atomic>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <mutex>
@@ -164,6 +166,37 @@ std::string default_author_label(const SidecarContext& ctx) {
 constexpr const char* kNoPty = "pty not available — sidecar not wrapping a claude session";
 constexpr const char* kNoConcordia = "Concordia not registered for this session";
 
+// Threads that run handlers, and how many of them may wait on another service or a child process at
+// once. The rest stay free for health and local reads, which must answer while others wait.
+constexpr int kWorkerThreads = 12;
+constexpr int kMaxWaiting = 8;
+constexpr int kSendFileTimeoutMs = 8'000;  // the hook waits 15 s
+
+// Routes that wait on Concordia or Structor before they answer.
+bool waits_on_others(const std::string& method, const std::string& path) {
+    if (method == "GET") return str::starts_with(path, "/v1/conflicts");
+    if (method != "POST") return false;
+    static constexpr std::string_view kPaths[] = {
+        "/v1/chat", "/v1/report", "/v1/event", "/v1/lictor/task", "/v1/pr/submit", "/v1/worktree",
+        "/v1/internal/ask-question", "/v1/internal/send-file"};
+    return std::find(std::begin(kPaths), std::end(kPaths), path) != std::end(kPaths) ||
+           str::starts_with(path, "/v1/collaboration/") || str::starts_with(path, "/v1/implementation-tools/");
+}
+
+// One of the kMaxWaiting places, for as long as this object lives.
+class WaitingPlace {
+public:
+    explicit WaitingPlace(std::atomic<int>& count) : count_(count), taken_(count.fetch_add(1) < kMaxWaiting) {}
+    ~WaitingPlace() { count_.fetch_sub(1); }
+    WaitingPlace(const WaitingPlace&) = delete;
+    WaitingPlace& operator=(const WaitingPlace&) = delete;
+    explicit operator bool() const { return taken_; }
+
+private:
+    std::atomic<int>& count_;
+    bool taken_;
+};
+
 bool registered(const SidecarContext& ctx) { return ctx.concordia && ctx.session_id && !ctx.session_id->empty(); }
 
 }  // namespace
@@ -174,6 +207,7 @@ struct Sidecar::Impl {
     std::unique_ptr<portus::HttpServer> server;
     std::mutex close_mu;
     bool closed = false;
+    std::atomic<int> waiting = 0;
 
     Reply handle(RequestContext& rc);
     Reply handle_collaboration(RequestContext& rc, const std::string& url, const std::string& method);
@@ -428,7 +462,7 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         ev.kind = *kind;
         if (const Json* pl = field(body.value, "payload")) ev.payload = *pl;
         if (const Json* ts = field(body.value, "ts"); ts && ts->is_number()) ev.ts = ts->as_number();
-        return write_json(200, c.concordia->event(*c.session_id, ev));
+        return write_json(200, c.concordia->event(*c.session_id, ev, kRelayTimeoutMs));
     }
 
     if (method == "GET" && url == "/v1/skill") {
@@ -684,7 +718,7 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
             ConcordiaChatPayload p = base;
             p.text = build_send_file_text(*relay);
             p.attachment_paths = relay->files;
-            const Json reply = c.concordia->chat(p);
+            const Json reply = c.concordia->chat(p, kSendFileTimeoutMs);
             return write_json(200, Json::object({{"ok", true},
                                                  {"relayed", static_cast<double>(relay->files.size())},
                                                  {"message", reply}}));
@@ -799,6 +833,10 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
     popts.pending = ctx->permission_pending;
     popts.audit = ctx->permission_audit;
     popts.notifications = ctx->notification_permissions;
+    // The hook gives up after 3 s, so it is answered before the card is posted.
+    popts.defer_post = [owner = std::weak_ptr<Sidecar::Impl>(impl)](std::function<void()> post) {
+        if (auto self = owner.lock()) rt::spawn([self, post = std::move(post)] { post(); });
+    };
     impl->permissions = std::make_unique<PermissionRuntime>(std::move(host), std::move(popts));
 
     portus::HttpServerOptions options;
@@ -809,6 +847,8 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
     portus::Handler h = [wimpl](RequestContext& rc) -> Reply {
         auto self = wimpl.lock();
         if (!self) return error(503, "sidecar closed");
+        std::optional<WaitingPlace> place;
+        if (waits_on_others(rc.method, rc.path) && !place.emplace(self->waiting)) return error(503, "relay_busy");
         rt::JsScope js;
         try {
             return self->handle(rc);
@@ -827,7 +867,7 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
         }
     }
     options.max_body_bytes = 1024 * 1024;
-    options.worker_threads = 4;
+    options.worker_threads = kWorkerThreads;
     // Loopback guard first, before any handler.
     options.middlewares.push_back([](RequestContext& rc, const portus::Next& next) -> Reply {
         if (!is_loopback_peer(rc.remote_addr)) return Reply(403, "{\"error\":\"loopback only\"}");

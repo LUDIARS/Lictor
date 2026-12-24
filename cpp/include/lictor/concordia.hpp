@@ -16,6 +16,10 @@
 
 namespace lictor {
 
+// How long the sidecar waits for one Concordia call it relays (spec/interface/sidecar-relay.md).
+// Past it the outcome is unknown: the request may still take effect, so it is not sent again.
+inline constexpr int kRelayTimeoutMs = 2'000;
+
 struct ConcordiaConfig {
     std::string host;
     int port = 0;
@@ -50,14 +54,14 @@ public:
     RegisteredSession register_session(const ConcordiaSessionRegister& payload);
     std::optional<Json> unregister(const std::string& id);  // nullopt on any failure
     void report_session_end_done(const std::string& id);
-    void patch_session(const std::string& id, const SessionPatch& patch);
+    void patch_session(const std::string& id, const SessionPatch& patch, int timeout_ms = 0);
     Json add_working_target(const std::string& id, const std::string& repo, const std::string& branch);
     PendingTasksResponse pending_tasks(const std::string& id);
     void stat(const std::string& id, const Json& payload);
-    Json chat(const ConcordiaChatPayload& payload);
+    Json chat(const ConcordiaChatPayload& payload, int timeout_ms = kRelayTimeoutMs);
     DiscordChannels discord_channels(const std::string& id);
     Json report_append(const std::string& id, const std::string& role, const std::string& monologue);
-    Json event(const std::string& id, const ConcordiaEventPayload& payload);
+    Json event(const std::string& id, const ConcordiaEventPayload& payload, int timeout_ms = 0);
     Json inquiry(const ConcordiaInquiryPayload& payload);
     Json bind_implementation(const std::string& id, const std::string& cwd, const std::string& task);
     Json control_implementation_service(const std::string& id, const std::string& service_code, const std::string& action,

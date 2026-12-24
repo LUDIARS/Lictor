@@ -15,27 +15,27 @@ Lictor は Concordia（loopback `127.0.0.1:11111`、`CONCORDIA_HOST`/`CONCORDIA_
 |---|---|---|---|---|
 | セッション登録 | `POST /v1/sessions` | 起動時（生成 session id + cwd + persona 要求） | - | 404 `not_ported` |
 | 生存通知と配送 | `GET /ws?session=<id>`（WS 接続維持） | 起動〜終了。切断で lost 判定、heartbeat POST 不要。1 秒から 30 秒まで空けてつなぎ直し、1008 で断られたら止める | - | 無い |
-| 登録の更新 | `PATCH /v1/sessions/<id>`（`lictor_port`、branch/desc） | 起動時、`session.task.write` 受信時 | - | 404 `not_ported` |
-| 作業対象の追加 | `PATCH /v1/sessions/<id>/working-targets` | `repo` 付きの `session.task.write` 受信時 | - | 404 `not_ported` |
+| 登録の更新 | `PATCH /v1/sessions/<id>`（`lictor_port`、branch/desc） | 起動時、`session.task.write` 受信時 | `session.task.write` は 2 秒。ほかは - | 404 `not_ported` |
+| 作業対象の追加 | `PATCH /v1/sessions/<id>/working-targets` | `repo` 付きの `session.task.write` 受信時 | 2 秒 | 404 `not_ported` |
 | 終了 | `DELETE /v1/sessions/<id>` | 終了時（`report` フィールドを受領） | 5 秒 | 404 `not_ported` |
 | 終了の完了 | `POST /v1/sessions/<id>/session-end-done` | 記録を残した後 | 5 秒 | 404 `not_ported` |
 | stat 送信 | `POST /v1/stat/<id>` | 10 分周期（git ブランチ/未push/未マージ等を収集） | - | 404 `not_ported` |
 | transcript 送信 | `POST /v1/sessions/<id>/transcript-frame` | 新しい行ごと。3 回まで送り直す | 2 秒 | 404 `not_ported` |
-| イベント | `POST /v1/sessions/<id>/event` | `relay.event.send`・タイトル更新・タスク宣言時 | - | 404 `not_ported` |
+| イベント | `POST /v1/sessions/<id>/event` | `relay.event.send`・タイトル更新・タスク宣言時 | `relay.event.send` とタスク宣言は 2 秒。ほかは - | 404 `not_ported` |
 | pending tasks | `GET /v1/sessions/<id>/pending-tasks` | 60s ポーリング（`lictor-pending-tasks` skill 反映） | - | 404 `not_found` |
 | Discord channel | `GET /v1/sessions/<id>/discord-channels` | 起動時（session/meta channel id を保持） | - | 404 `not_found` |
-| 許可のカード | `POST /v1/sessions/<id>/permission-request` | `hook.notification.post` 受信時 | - | 404 `not_ported` |
+| 許可のカード | `POST /v1/sessions/<id>/permission-request` | `hook.notification.post` 受信時 | 2 秒 | 404 `not_ported` |
 | 質問のカード | `POST /v1/sessions/<id>/pending-question`、`answer-question`、その解決 | `hook.question.post`、端末で答えた時 | 2 秒 | 404 `not_ported` |
-| chat 中継 | `POST /v1/chat` | `relay.chat.send`、`hook.file.send` 受信時 | - | 無い |
-| 日報追記 | `POST /v1/reports/<id>/append` | `relay.report.append` 受信時 | - | 404 `not_ported` |
+| chat 中継 | `POST /v1/chat` | `relay.chat.send`、`hook.file.send` 受信時 | 2 秒。添付のある `hook.file.send` は 8 秒 | 無い |
+| 日報追記 | `POST /v1/reports/<id>/append` | `relay.report.append` 受信時 | 2 秒 | 404 `not_ported` |
 | お伺い | `POST /v1/inquiry` | 作業の終わりの知らせを受けた時 | - | 無い |
-| 協働 | `GET /v1/delegation/runs…`、`POST /v1/sessions/<id>/inject` など | `relay.collaboration.*` 受信時、つなぎ直しの後 | 8 秒 | 404 `not_ported` |
+| 協働 | `GET /v1/delegation/runs…`、`POST /v1/sessions/<id>/inject` など | `relay.collaboration.*` 受信時、つなぎ直しの後 | 2 秒 | 404 `not_ported` |
 | 委託起動 | `POST /v1/delegation/invoke` | 中継時（`parent_session_id` 刻印 + 秘密ヘッダー付与） | - | 404 `not_ported` |
 | クラウド投入 | `POST /v1/cloud-work/runs` | 中継時（`session_id` 刻印 + 秘密ヘッダー付与） | - | 無い |
 | タスク作成 | `POST /v1/taskflow/tasks` | 中継時（`session_id` 刻印 + 秘密ヘッダー付与） | - | 無い |
 | 単発の費用 | `POST /v1/cost/one-shots` | 手元で単発の推論を動かした後 | - | 無い |
-| 実装の道具 | `POST /v1/implementation-tools/{bind,service,review}` | `work.*` 受信時 | - | 無い |
-| 競合確認 | `GET /v1/monitor/conflicts` | `relay.conflict.read` 受信時 + 60s ポーリング | - | ある |
+| 実装の道具 | `POST /v1/implementation-tools/{bind,service,review}` | `work.*` 受信時 | `bind` 30 秒、`service` 150 秒、`review` 120 秒 | 無い |
+| 競合確認 | `GET /v1/monitor/conflicts` | `relay.conflict.read` 受信時 + 60s ポーリング | 2 秒 | ある |
 | local PR の提出 | `POST /v1/prs/local/direct` | `work.pr.submit` 受信時 | 90 秒 | ある。要求の項目と、結果不明の文の形も合う |
 | テストの宣言 (予定) | `POST /v1/testing/{claim,release}` | `work.service.operate` を Lictor の中へ移した後 | 5 秒 | ある。`CONCORDIA_WORKFLOW_TEST_ENABLED=1` でないと 409 `workflow_disabled` |
 

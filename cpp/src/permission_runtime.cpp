@@ -25,6 +25,7 @@ PermissionRuntime::PermissionRuntime(PermissionHost host, PermissionRuntimeOptio
                            : std::make_shared<PermissionAuditWriter>(create_permission_audit_writer(resolve_active_repos_dir()));
     load_layers_ = options.load_layers ? std::move(options.load_layers)
                                        : [](const std::string& cwd) { return load_permission_layers(cwd); };
+    defer_post_ = std::move(options.defer_post);
 }
 
 // settings 層は 1 セッション中は変わらない前提で 1 度だけ読む。
@@ -113,21 +114,35 @@ NotificationOutcome PermissionRuntime::handle_notification(const Json& message) 
     PermissionObservation notification = observation;
     notification.at = now_();
     (*notifications)[notification.request_id] = notification;
+    const std::string outcome = matched ? "prompted" : "notification-unmatched";
+    bool posted = true;
+    if (defer_post_) {
+        defer_post_([this, concordia, sid = *session_id, notification, outcome, text] {
+            post_card(concordia, sid, notification, outcome, text);
+        });
+    } else {
+        posted = post_card(concordia, *session_id, notification, outcome, text);
+    }
+    return {"permission", matched.has_value(), observation.request_id, posted};
+}
+
+bool PermissionRuntime::post_card(const PermissionRequestFn& concordia, const std::string& session_id,
+                                  const PermissionObservation& observation, const std::string& outcome,
+                                  const std::string& text) {
     try {
-        Json payload = Json::object({{"request_id", notification.request_id}, {"tool_name", notification.tool_name}});
-        if (notification.tool_input) payload.set("tool_input", *notification.tool_input);
-        concordia(*session_id, payload);
+        Json payload = Json::object({{"request_id", observation.request_id}, {"tool_name", observation.tool_name}});
+        if (observation.tool_input) payload.set("tool_input", *observation.tool_input);
+        concordia(session_id, payload);
     } catch (...) {
-        notifications->erase(notification.request_id);
+        notifications->erase(observation.request_id);
         record(observation, "post-failed", text);
         write_permission_log({"post-failed", observation.request_id, observation.tool_name, 0,
                               std::string("permission notification failed")});
-        return {"permission", matched.has_value(), observation.request_id, false};
+        return false;
     }
-
-    record(observation, matched ? "prompted" : "notification-unmatched", text);
+    record(observation, outcome, text);
     write_permission_log({"posted-immediately", observation.request_id, observation.tool_name, 0, std::nullopt});
-    return {"permission", matched.has_value(), observation.request_id, true};
+    return true;
 }
 
 AnswerOutcome PermissionRuntime::answer(const std::string& request_id, const Json& decision) {

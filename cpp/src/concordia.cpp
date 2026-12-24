@@ -19,6 +19,10 @@ constexpr const char* kDefaultHost = "127.0.0.1";
 constexpr int kSessionEndDoneTimeoutMs = 5000;
 // unregister runs on the wrapper's exit path; a stuck Concordia must not keep it alive.
 constexpr int kUnregisterTimeoutMs = 5000;
+// Work Concordia does before it answers. Each is longer than Concordia's own limit on the same work
+// (120 s for a service, 90 s for a review), so its answer arrives first.
+constexpr int kServiceTimeoutMs = 150'000;
+constexpr int kReviewTimeoutMs = 120'000;
 // Concordia's loopback port (concordia.config.json binds 11111).
 constexpr int kDefaultPort = 11111;
 
@@ -103,13 +107,13 @@ void ConcordiaClient::report_session_end_done(const std::string& id) {
     fetch_json("POST", "/v1/sessions/" + enc(id) + "/session-end-done", Json::object(), kSessionEndDoneTimeoutMs);
 }
 
-void ConcordiaClient::patch_session(const std::string& id, const SessionPatch& patch) {
-    fetch_json("PATCH", "/v1/sessions/" + enc(id), patch.to_json());
+void ConcordiaClient::patch_session(const std::string& id, const SessionPatch& patch, int timeout_ms) {
+    fetch_json("PATCH", "/v1/sessions/" + enc(id), patch.to_json(), timeout_ms);
 }
 
 Json ConcordiaClient::add_working_target(const std::string& id, const std::string& repo, const std::string& branch) {
     return fetch_json("PATCH", "/v1/sessions/" + enc(id) + "/working-targets",
-                      Json::object({{"add", Json::object({{"repo", repo}, {"branch", branch}})}}));
+                      Json::object({{"add", Json::object({{"repo", repo}, {"branch", branch}})}}), kRelayTimeoutMs);
 }
 
 PendingTasksResponse ConcordiaClient::pending_tasks(const std::string& id) {
@@ -123,7 +127,9 @@ void ConcordiaClient::stat(const std::string& id, const Json& payload) {
     fetch_json("POST", "/v1/stat/" + enc(id), Json::object({{"payload", payload}}));
 }
 
-Json ConcordiaClient::chat(const ConcordiaChatPayload& payload) { return fetch_json("POST", "/v1/chat", payload.to_json()); }
+Json ConcordiaClient::chat(const ConcordiaChatPayload& payload, int timeout_ms) {
+    return fetch_json("POST", "/v1/chat", payload.to_json(), timeout_ms);
+}
 
 DiscordChannels ConcordiaClient::discord_channels(const std::string& id) {
     return DiscordChannels::from_json(fetch_json("GET", "/v1/sessions/" + enc(id) + "/discord-channels"));
@@ -131,11 +137,11 @@ DiscordChannels ConcordiaClient::discord_channels(const std::string& id) {
 
 Json ConcordiaClient::report_append(const std::string& id, const std::string& role, const std::string& monologue) {
     return fetch_json("POST", "/v1/reports/" + enc(id) + "/append",
-                      Json::object({{"role", role}, {"monologue", monologue}}), 0, true);
+                      Json::object({{"role", role}, {"monologue", monologue}}), kRelayTimeoutMs, true);
 }
 
-Json ConcordiaClient::event(const std::string& id, const ConcordiaEventPayload& payload) {
-    return fetch_json("POST", "/v1/sessions/" + enc(id) + "/event", payload.to_json());
+Json ConcordiaClient::event(const std::string& id, const ConcordiaEventPayload& payload, int timeout_ms) {
+    return fetch_json("POST", "/v1/sessions/" + enc(id) + "/event", payload.to_json(), timeout_ms);
 }
 
 Json ConcordiaClient::inquiry(const ConcordiaInquiryPayload& payload) {
@@ -150,11 +156,11 @@ Json ConcordiaClient::control_implementation_service(const std::string& id, cons
                                                      const std::string& action, const std::optional<std::string>& note) {
     Json body = Json::object({{"session_id", id}, {"service_code", service_code}, {"action", action}});
     if (note) body.set("note", *note);
-    return fetch_json("POST", "/v1/implementation-tools/service", body);
+    return fetch_json("POST", "/v1/implementation-tools/service", body, kServiceTimeoutMs);
 }
 
 Json ConcordiaClient::submit_implementation_review(const std::string& id) {
-    return fetch_json("POST", "/v1/implementation-tools/review", Json::object({{"session_id", id}}));
+    return fetch_json("POST", "/v1/implementation-tools/review", Json::object({{"session_id", id}}), kReviewTimeoutMs);
 }
 
 Json ConcordiaClient::submit_direct_local_pr(const std::string& id, const std::string& repo_path,
@@ -165,7 +171,7 @@ Json ConcordiaClient::submit_direct_local_pr(const std::string& id, const std::s
 Json ConcordiaClient::permission_request(const std::string& id, const std::string& request_id,
                                          const std::string& tool_name, const Json& tool_input) {
     return fetch_json("POST", "/v1/sessions/" + enc(id) + "/permission-request",
-                      Json::object({{"request_id", request_id}, {"tool_name", tool_name}, {"tool_input", tool_input}}));
+                      Json::object({{"request_id", request_id}, {"tool_name", tool_name}, {"tool_input", tool_input}}), kRelayTimeoutMs);
 }
 
 Json ConcordiaClient::conflicts(const std::string& repo, const std::optional<std::string>& branch,
@@ -173,7 +179,7 @@ Json ConcordiaClient::conflicts(const std::string& repo, const std::optional<std
     std::string q = "repo=" + str::form_encode(repo);
     if (branch && !branch->empty()) q += "&branch=" + str::form_encode(*branch);
     if (exclude_session && !exclude_session->empty()) q += "&exclude_session=" + str::form_encode(*exclude_session);
-    return fetch_json("GET", "/v1/monitor/conflicts?" + q);
+    return fetch_json("GET", "/v1/monitor/conflicts?" + q, std::nullopt, kRelayTimeoutMs);
 }
 
 std::shared_ptr<LivenessHandle> ConcordiaClient::open_liveness(const std::string& id,

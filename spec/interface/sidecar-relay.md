@@ -26,7 +26,6 @@ status: draft
 
 現物との差 (2026-12-25、19856b0):
 
-- `relay.chat.send`、`relay.report.append`、`relay.event.send`、`relay.conflict.read` は、相手への要求に期限が無く、既定の 10 分まで待つ。
 - 相手の 4xx と切断を、どちらも 500 にする。上の表の 502 の二つの語は、まだ無い。
 - C++ 版の Concordia には、ここで中継する口の多くが無い。[Concordia クライアント契約](concordia-client.md#c-版の-concordia-との突き合わせ)を見る。
 
@@ -140,8 +139,6 @@ status: draft
 | 409 | `collaboration_peer_not_claimed`、`collaboration_run_not_active` | 相手がまだいない、終わっている | 不可 |
 | 502 | `collaboration_unavailable` | 確かめる段で届かない。送っていない | 可 |
 | 502 | `collaboration_send_outcome_unknown_do_not_resend`、`collaboration_outcome_unknown` | 送った後が分からない | 不可 |
-
-現物との差: Concordia への 1 回の待ちが 8 秒なので、最長 16 秒かかる。
 
 | 入力・状況 | 期待結果 |
 |---|---|
@@ -324,8 +321,6 @@ cloud-work-run
 要求は `message` (文字列)、`cwd`、`claude_session_id`。応答は `{"ok":true,"kind":"permission"|"unknown"|…,"matched":真偽,"posted":真偽,"request_id":文字列か null}`。
 `posted` は、出すことに決めたかを表す。出し損ねは許可の記録に残す。
 
-現物との差: カードを出し終わるまで答えず、Concordia への要求に期限が無い。3 秒を超えるとフックは先に終わり、処理の枠だけが残る。
-
 | 入力・状況 | 期待結果 |
 |---|---|
 | 許可を待つ文 | 200。`kind` は `permission` |
@@ -363,7 +358,7 @@ cloud-work-run
 添付を断られたときだけ、パスを伏せた文だけの投稿を 1 回出し、502 `{"ok":false,"error":"…"}` を返す。結果が分からないときは、
 文だけの投稿も出さない。
 
-現物との差: 投稿に期限が無い。結果が分からないとき (切断、期限切れ) にも文だけの投稿を出すので、同じ知らせが二つ並びうる。
+現物との差: 結果が分からないとき (切断、期限切れ) にも文だけの投稿を出すので、同じ知らせが二つ並びうる。
 
 | 入力・状況 | 期待結果 |
 |---|---|

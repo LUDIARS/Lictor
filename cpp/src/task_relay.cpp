@@ -42,14 +42,14 @@ TaskState relay_task(const RelayTaskOptions& opts) {
             SessionPatch patch;
             if (branch && !branch->empty()) patch.branch = *branch;
             if (desc && !desc->empty()) patch.current_task = *desc;
-            if (patch.branch || patch.current_task) opts.client->patch_session(*opts.session_id, patch);
+            if (patch.branch || patch.current_task) opts.client->patch_session(*opts.session_id, patch, kRelayTimeoutMs);
             ConcordiaEventPayload ev;
             ev.kind = "lictor.task.changed";
             ev.payload = Json::object({{"branch", json_opt_string(branch)},
                                        {"desc", json_opt_string(desc)},
                                        {"source", opts.source},
                                        {"ts", *next.updated_at}});
-            opts.client->event(*opts.session_id, ev);
+            opts.client->event(*opts.session_id, ev, kRelayTimeoutMs);
         } catch (...) {
             // best-effort; skill update still proceeds below
         }
