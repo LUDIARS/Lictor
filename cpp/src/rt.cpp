@@ -233,8 +233,8 @@ std::optional<std::int64_t> parse_iso_ms(const std::string& s) {
     if (i < s.size() && s[i] == 'Z') {
         ++i;
     } else if (i + 6 == s.size() && (s[i] == '+' || s[i] == '-') && s[i + 3] == ':') {
-        const int oh = std::atoi(s.substr(i + 1, 2).c_str());
-        const int om = std::atoi(s.substr(i + 4, 2).c_str());
+        int oh = 0, om = 0;
+        if (!num(i + 1, 2, oh) || !num(i + 4, 2, om)) return std::nullopt;
         offset_min = (s[i] == '-' ? -1 : 1) * (oh * 60 + om);
         i += 6;
     } else {

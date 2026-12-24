@@ -1,6 +1,7 @@
 // Domain: native-runtime
 #include "lictor/platform.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <condition_variable>
@@ -8,15 +9,16 @@
 #include <mutex>
 #include <thread>
 
+#include "lictor/numeric.hpp"
+
 #ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <windows.h>
 #include <fcntl.h>
 #include <io.h>
 #include <shellapi.h>
 #include <userenv.h>
+
+#include "win_text.hpp"
 #else
 #include <cerrno>
 #include <poll.h>
@@ -29,26 +31,8 @@ namespace lictor::platform {
 namespace fs = std::filesystem;
 
 #ifdef _WIN32
-namespace {
-
-std::wstring widen(std::string_view s) {
-    if (s.empty()) return {};
-    const int n = ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring out(static_cast<std::size_t>(n), L'\0');
-    ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
-    return out;
-}
-
-// WTF-16 -> UTF-8; a lone surrogate becomes U+FFFD like Node's toString.
-std::string narrow(std::wstring_view s) {
-    if (s.empty()) return {};
-    const int n = ::WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(n), '\0');
-    ::WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
-
-}  // namespace
+using win::narrow;
+using win::widen;
 
 std::optional<std::string> getenv_utf8(const std::string& key) {
     // GetEnvironmentVariableW also sees the hidden per-drive "=C:" entries
@@ -113,7 +97,7 @@ long read_stdin_chunk(char* buf, std::size_t size) {
 
 bool write_fd(int fd, std::string_view bytes) {
     while (!bytes.empty()) {
-        const unsigned chunk = bytes.size() > 0x40000000u ? 0x40000000u : static_cast<unsigned>(bytes.size());
+        const auto chunk = checked_narrow<unsigned>(std::min<std::size_t>(bytes.size(), 0x40000000u));
         const int n = ::_write(fd, bytes.data(), chunk);
         if (n < 0) return false;
         bytes.remove_prefix(static_cast<std::size_t>(n));

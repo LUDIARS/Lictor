@@ -13,6 +13,7 @@
 // Entry points from other threads (HTTP handler workers, event-loop callbacks,
 // timers, child-process readers) take the lock with rt::JsScope / rt::spawn.
 #include <chrono>
+#include <concepts>
 #include <condition_variable>
 #include <deque>
 #include <cstdint>
@@ -85,6 +86,7 @@ std::optional<std::int64_t> parse_iso_ms(const std::string& s);
 
 // A one-shot result that other code settles later (a Promise with external
 // resolve). get() blocks, releasing the js lock while it waits.
+// Thread-safety: thread-safe
 template <class T>
 class Deferred {
 public:
@@ -138,6 +140,7 @@ private:
 // Run fn on another thread (under the js lock) and return a Deferred for its
 // result: the equivalent of calling an async function without awaiting yet.
 template <class F>
+    requires std::invocable<F&>
 auto async(F fn) -> Deferred<decltype(fn())> {
     using T = decltype(fn());
     Deferred<T> d;

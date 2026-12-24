@@ -62,6 +62,7 @@ std::u32string js_trim(std::u32string_view in) {
 std::u32string decode_utf8_lossy(std::string_view bytes) {
     std::u32string out;
     out.reserve(bytes.size());
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): char を符号なしのバイトとして読む (§C2.5)
     const auto* s = reinterpret_cast<const unsigned char*>(bytes.data());
     const std::size_t n = bytes.size();
     std::size_t i = 0;

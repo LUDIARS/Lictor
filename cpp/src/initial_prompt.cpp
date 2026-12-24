@@ -18,6 +18,7 @@ constexpr const char* kInstructionPrefix = "次のファイルを読み、その
 
 // new TextDecoder("utf-8", { fatal: true }): strict UTF-8, leading BOM dropped.
 std::optional<std::string> decode_utf8_fatal(const std::string& bytes) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): char を符号なしのバイトとして読む (§C2.5)
     const auto* s = reinterpret_cast<const unsigned char*>(bytes.data());
     const std::size_t n = bytes.size();
     std::size_t i = 0;

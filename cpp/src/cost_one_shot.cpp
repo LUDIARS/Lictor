@@ -4,6 +4,7 @@
 #include "lictor/concordia.hpp"
 #include "lictor/http.hpp"
 #include "lictor/node_path.hpp"
+#include "lictor/numeric.hpp"
 #include "lictor/platform.hpp"
 
 namespace lictor {
@@ -85,7 +86,7 @@ CostFlushResult flush_cost_one_shot_queue(const std::optional<proc::Env>& env_in
         fsx::write_text(tmp, str::join(lines, "\n") + "\n");
         fsx::rename(tmp, path);
     }
-    return {flushed, static_cast<int>(failed.size())};
+    return {flushed, checked_narrow<int>(failed.size())};
 }
 
 }  // namespace lictor

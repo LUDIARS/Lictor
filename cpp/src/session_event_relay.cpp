@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <utility>
 
 #include "lictor/rt.hpp"
 
@@ -51,7 +52,7 @@ public:
         }
         auto delivery = as_delivery(message);
         if (!delivery) return;
-        if (static_cast<int>(held_.size()) >= max_held_) {
+        if (std::cmp_greater_equal(held_.size(), max_held_)) {
             HeldDelivery oldest = std::move(held_.front());
             held_.pop_front();
             drop(oldest.d, "hold_queue_full");

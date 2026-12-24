@@ -5,6 +5,7 @@
 #include "lictor/text.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 
@@ -19,8 +20,8 @@ bool is_win_sep(char c) { return c == '/' || c == '\\'; }
 std::string normalize_string(std::string_view path, bool allow_above_root, char separator = '/',
                              bool (*is_sep)(char) = is_posix_sep) {
     std::string res;
-    int last_segment_length = 0;
-    long last_slash = -1;
+    std::ptrdiff_t last_segment_length = 0;
+    std::ptrdiff_t last_slash = -1;
     int dots = 0;
     char code = 0;
     for (std::size_t i = 0; i <= path.size(); ++i) {
@@ -28,7 +29,7 @@ std::string normalize_string(std::string_view path, bool allow_above_root, char 
         else if (is_sep(code)) break;
         else code = '/';
         if (is_sep(code)) {
-            if (last_slash == static_cast<long>(i) - 1 || dots == 1) {
+            if (last_slash == static_cast<std::ptrdiff_t>(i) - 1 || dots == 1) {
                 // noop
             } else if (dots == 2) {
                 if (res.size() < 2 || last_segment_length != 2 || res[res.size() - 1] != '.' ||
@@ -42,16 +43,16 @@ std::string normalize_string(std::string_view path, bool allow_above_root, char 
                             res.resize(idx);
                             const auto prev = res.rfind(separator);
                             last_segment_length = prev == std::string::npos
-                                ? static_cast<int>(res.size())
-                                : static_cast<int>(res.size() - 1 - prev);
+                                ? static_cast<std::ptrdiff_t>(res.size())
+                                : static_cast<std::ptrdiff_t>(res.size() - 1 - prev);
                         }
-                        last_slash = static_cast<long>(i);
+                        last_slash = static_cast<std::ptrdiff_t>(i);
                         dots = 0;
                         continue;
                     } else if (!res.empty()) {
                         res.clear();
                         last_segment_length = 0;
-                        last_slash = static_cast<long>(i);
+                        last_slash = static_cast<std::ptrdiff_t>(i);
                         dots = 0;
                         continue;
                     }
@@ -64,9 +65,9 @@ std::string normalize_string(std::string_view path, bool allow_above_root, char 
                 const std::string seg(path.substr(static_cast<std::size_t>(last_slash + 1), i - static_cast<std::size_t>(last_slash + 1)));
                 if (!res.empty()) res += std::string(1, separator) + seg;
                 else res = seg;
-                last_segment_length = static_cast<int>(i - static_cast<std::size_t>(last_slash) - 1);
+                last_segment_length = static_cast<std::ptrdiff_t>(i) - last_slash - 1;
             }
-            last_slash = static_cast<long>(i);
+            last_slash = static_cast<std::ptrdiff_t>(i);
             dots = 0;
         } else if (code == '.' && dots != -1) {
             ++dots;
@@ -106,7 +107,7 @@ std::string join(const std::vector<std::string>& parts) {
 std::string resolve(const std::string& cwd, const std::vector<std::string>& parts) {
     std::string resolved;
     bool abs = false;
-    for (long i = static_cast<long>(parts.size()) - 1; i >= -1 && !abs; --i) {
+    for (std::ptrdiff_t i = static_cast<std::ptrdiff_t>(parts.size()) - 1; i >= -1 && !abs; --i) {
         const std::string& path = i >= 0 ? parts[static_cast<std::size_t>(i)] : cwd;
         if (path.empty()) continue;
         resolved = path + "/" + resolved;
@@ -120,9 +121,9 @@ std::string resolve(const std::string& cwd, const std::vector<std::string>& part
 std::string dirname(std::string_view p) {
     if (p.empty()) return ".";
     const bool has_root = p[0] == '/';
-    long end = -1;
+    std::ptrdiff_t end = -1;
     bool matched_slash = true;
-    for (long i = static_cast<long>(p.size()) - 1; i >= 1; --i) {
+    for (std::ptrdiff_t i = static_cast<std::ptrdiff_t>(p.size()) - 1; i >= 1; --i) {
         if (p[static_cast<std::size_t>(i)] == '/') {
             if (!matched_slash) {
                 end = i;
@@ -254,7 +255,7 @@ std::u16string lower16(std::u16string_view s) {
 // isWindowsReservedName(path, colonIndex): path.slice(0, colonIndex) upper-
 // cased is one of the DOS device names. colonIndex -1 drops the last UTF-16
 // unit, as slice(0, -1) does.
-bool is_reserved_name(std::string_view path, long colon_index) {
+bool is_reserved_name(std::string_view path, std::ptrdiff_t colon_index) {
     std::string_view head;
     if (colon_index >= 0) {
         head = path.substr(0, std::min<std::size_t>(static_cast<std::size_t>(colon_index), path.size()));
@@ -279,9 +280,9 @@ bool is_reserved_name(std::string_view path, long colon_index) {
     return false;
 }
 
-long index_of(std::string_view s, char c, std::size_t from = 0) {
+std::ptrdiff_t index_of(std::string_view s, char c, std::size_t from = 0) {
     const auto i = s.find(c, from);
-    return i == std::string_view::npos ? -1 : static_cast<long>(i);
+    return i == std::string_view::npos ? -1 : static_cast<std::ptrdiff_t>(i);
 }
 
 // UTF-16 unit at index i, as charCodeAt; 0 when out of range.
@@ -345,10 +346,10 @@ std::string normalize(std::string_view path) {
                 if (first_part == "." || first_part == "?") {
                     device = "\\\\" + first_part;
                     root_end = 4;
-                    const long colon = index_of(path, ':');
+                    const std::ptrdiff_t colon = index_of(path, ':');
                     std::string_view possible;
-                    if (static_cast<long>(4) < colon + 1) possible = path.substr(4, static_cast<std::size_t>(colon + 1) - 4);
-                    if (is_reserved_name(possible, static_cast<long>(possible.size()) - 1)) {
+                    if (static_cast<std::ptrdiff_t>(4) < colon + 1) possible = path.substr(4, static_cast<std::size_t>(colon + 1) - 4);
+                    if (is_reserved_name(possible, static_cast<std::ptrdiff_t>(possible.size()) - 1)) {
                         device = "\\\\?\\" + std::string(possible);
                         root_end = 4 + possible.size();
                     }
@@ -363,7 +364,7 @@ std::string normalize(std::string_view path) {
             root_end = 1;
         }
     } else {
-        const long colon = index_of(path, ':');
+        const std::ptrdiff_t colon = index_of(path, ':');
         if (colon > 0) {
             if (is_device_root(code) && colon == 1) {
                 device = std::string(path.substr(0, 2));
@@ -385,9 +386,9 @@ std::string normalize(std::string_view path) {
     if (!absolute && !device && path.find(':') != std::string_view::npos) {
         // CVE-2024-36139: a relative result must not read as a drive path.
         if (tail.size() >= 2 && is_device_root(tail[0]) && tail[1] == ':') return ".\\" + tail;
-        long index = index_of(path, ':');
+        std::ptrdiff_t index = index_of(path, ':');
         do {
-            if (index == static_cast<long>(len) - 1 || is_sep(at(path, static_cast<std::size_t>(index) + 1)))
+            if (index == static_cast<std::ptrdiff_t>(len) - 1 || is_sep(at(path, static_cast<std::size_t>(index) + 1)))
                 return ".\\" + tail;
         } while ((index = index_of(path, ':', static_cast<std::size_t>(index) + 1)) != -1);
     }
@@ -431,7 +432,7 @@ std::string join(const std::vector<std::string>& args) {
         while (e < joined.size() && joined[e] != '\\') ++e;
         if (e > i) {
             const std::string_view part(joined.data() + i, e - i);
-            const long colon = index_of(part, ':');
+            const std::ptrdiff_t colon = index_of(part, ':');
             if (colon != -1 && is_reserved_name(part, colon)) {
                 for (char& c : joined)
                     if (c == '/') c = '\\';
@@ -448,7 +449,7 @@ std::string resolve(const std::string& cwd, const std::vector<std::string>& args
     std::string resolved_tail;
     bool resolved_absolute = false;
 
-    for (long i = static_cast<long>(args.size()) - 1; i >= -1; --i) {
+    for (std::ptrdiff_t i = static_cast<std::ptrdiff_t>(args.size()) - 1; i >= -1; --i) {
         std::string path;
         if (i >= 0) {
             path = args[static_cast<std::size_t>(i)];
@@ -530,7 +531,7 @@ std::string resolve(const std::string& cwd, const std::vector<std::string>& args
 std::string dirname(std::string_view path) {
     const std::size_t len = path.size();
     if (len == 0) return ".";
-    long root_end = -1;
+    std::ptrdiff_t root_end = -1;
     std::size_t offset = 0;
     const char code = path[0];
     if (len == 1) return is_sep(code) ? std::string(path) : ".";
@@ -542,7 +543,7 @@ std::string dirname(std::string_view path) {
             if (u.matched) {
                 if (u.j == len) return std::string(path);
                 if (u.j != u.last) {
-                    root_end = static_cast<long>(u.j) + 1;
+                    root_end = static_cast<std::ptrdiff_t>(u.j) + 1;
                     offset = u.j + 1;
                 }
             }
@@ -551,9 +552,9 @@ std::string dirname(std::string_view path) {
         root_end = len > 2 && is_sep(path[2]) ? 3 : 2;
         offset = static_cast<std::size_t>(root_end);
     }
-    long end = -1;
+    std::ptrdiff_t end = -1;
     bool matched_slash = true;
-    for (long i = static_cast<long>(len) - 1; i >= static_cast<long>(offset); --i) {
+    for (std::ptrdiff_t i = static_cast<std::ptrdiff_t>(len) - 1; i >= static_cast<std::ptrdiff_t>(offset); --i) {
         if (is_sep(path[static_cast<std::size_t>(i)])) {
             if (!matched_slash) {
                 end = i;
@@ -635,12 +636,12 @@ std::string relative(const std::string& cwd, const std::string& from_in, const s
     const std::size_t to_len = to_end - to_start;
 
     const std::size_t length = std::min(from_len, to_len);
-    long last_common_sep = -1;
+    std::ptrdiff_t last_common_sep = -1;
     std::size_t i = 0;
     for (; i < length; ++i) {
         const char16_t fc = from[from_start + i];
         if (fc != to[to_start + i]) break;
-        if (fc == u'\\') last_common_sep = static_cast<long>(i);
+        if (fc == u'\\') last_common_sep = static_cast<std::ptrdiff_t>(i);
     }
     auto unit = [](const std::u16string& s, std::size_t k) -> char16_t { return k < s.size() ? s[k] : 0; };
     if (i != length) {
@@ -651,7 +652,7 @@ std::string relative(const std::string& cwd, const std::string& from_in, const s
             if (i == 2) return from_u16(to_orig.substr(to_start + i));
         }
         if (from_len > length) {
-            if (unit(from, from_start + i) == u'\\') last_common_sep = static_cast<long>(i);
+            if (unit(from, from_start + i) == u'\\') last_common_sep = static_cast<std::ptrdiff_t>(i);
             else if (i == 2) last_common_sep = 3;
         }
         if (last_common_sep == -1) last_common_sep = 0;
@@ -708,15 +709,15 @@ namespace {
 // a win32 drive prefix, `is_sep` is '/' (posix) or '/' and '\\' (win32).
 template <class IsSep>
 std::string basename_impl(std::string_view path, std::string_view suffix, std::size_t start0, IsSep is_sep) {
-    long start = static_cast<long>(start0);
-    long end = -1;
+    std::ptrdiff_t start = static_cast<std::ptrdiff_t>(start0);
+    std::ptrdiff_t end = -1;
     bool matched_slash = true;
-    const long n = static_cast<long>(path.size());
+    const std::ptrdiff_t n = static_cast<std::ptrdiff_t>(path.size());
     if (!suffix.empty() && suffix.size() <= path.size()) {
         if (suffix == path) return "";
-        long ext_idx = static_cast<long>(suffix.size()) - 1;
-        long first_non_slash_end = -1;
-        for (long i = n - 1; i >= static_cast<long>(start0); --i) {
+        std::ptrdiff_t ext_idx = static_cast<std::ptrdiff_t>(suffix.size()) - 1;
+        std::ptrdiff_t first_non_slash_end = -1;
+        for (std::ptrdiff_t i = n - 1; i >= static_cast<std::ptrdiff_t>(start0); --i) {
             const char c = path[static_cast<std::size_t>(i)];
             if (is_sep(c)) {
                 if (!matched_slash) {
@@ -743,7 +744,7 @@ std::string basename_impl(std::string_view path, std::string_view suffix, std::s
         if (end < start) return "";
         return std::string(path.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start)));
     }
-    for (long i = n - 1; i >= static_cast<long>(start0); --i) {
+    for (std::ptrdiff_t i = n - 1; i >= static_cast<std::ptrdiff_t>(start0); --i) {
         if (is_sep(path[static_cast<std::size_t>(i)])) {
             if (!matched_slash) {
                 start = i + 1;
@@ -760,12 +761,12 @@ std::string basename_impl(std::string_view path, std::string_view suffix, std::s
 
 template <class IsSep>
 std::string extname_impl(std::string_view path, std::size_t start0, IsSep is_sep) {
-    long start_dot = -1;
-    long start_part = static_cast<long>(start0);
-    long end = -1;
+    std::ptrdiff_t start_dot = -1;
+    std::ptrdiff_t start_part = static_cast<std::ptrdiff_t>(start0);
+    std::ptrdiff_t end = -1;
     bool matched_slash = true;
     int pre_dot_state = 0;
-    for (long i = static_cast<long>(path.size()) - 1; i >= static_cast<long>(start0); --i) {
+    for (std::ptrdiff_t i = static_cast<std::ptrdiff_t>(path.size()) - 1; i >= static_cast<std::ptrdiff_t>(start0); --i) {
         const char c = path[static_cast<std::size_t>(i)];
         if (is_sep(c)) {
             if (!matched_slash) {

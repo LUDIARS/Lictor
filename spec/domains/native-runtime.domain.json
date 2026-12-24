@@ -5,7 +5,7 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:http|js_date|js_json|jsutil|node_path|platform|process|pty|pty_detail|pty_posix|pty_win|rt|signals|signals_posix|signals_win|terminal|text)\\.(?:cpp|hpp)$"
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:http|js_date|js_json|jsutil|node_path|numeric|platform|process|pty|pty_detail|pty_posix|pty_win|rt|signals|signals_posix|signals_win|terminal|text|win_text|win_text_win)\\.(?:cpp|hpp)$"
     },
     {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/contracts/contract_runtime\\.(?:cpp|hpp)$"

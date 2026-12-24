@@ -12,6 +12,7 @@
 #include "lictor/active_repos.hpp"
 #include "lictor/jsutil.hpp"
 #include "lictor/node_path.hpp"
+#include "lictor/numeric.hpp"
 #include "lictor/platform.hpp"
 #include "lictor/rt.hpp"
 
@@ -130,14 +131,16 @@ std::string gzip_sync(std::string_view source) {
     for (;;) {
         const std::size_t n = std::min(kInChunk, source.size() - offset);
         const bool last = offset + n == source.size();
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): miniz の入力はバイト列 (§C2.5)
         const auto* in = reinterpret_cast<const unsigned char*>(source.data() + offset);
         crc = mz_crc32(crc, in, n);
         stream.next_in = in;
         stream.avail_in = static_cast<unsigned int>(n);
         const int flush = last ? MZ_FINISH : MZ_NO_FLUSH;
         for (;;) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): miniz の出力はバイト列 (§C2.5)
             stream.next_out = reinterpret_cast<unsigned char*>(buf.data());
-            stream.avail_out = static_cast<unsigned int>(buf.size());
+            stream.avail_out = checked_narrow<unsigned int>(buf.size());
             const int ret = mz_deflate(&stream, flush);
             out.append(buf.data(), buf.size() - stream.avail_out);
             if (ret == MZ_STREAM_END) break;

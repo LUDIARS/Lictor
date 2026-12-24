@@ -1,6 +1,8 @@
 // Domain: context-injection
 #include "lictor/conflict_watcher.hpp"
 
+#include "lictor/numeric.hpp"
+
 namespace lictor {
 
 namespace {
@@ -67,7 +69,7 @@ ConflictState refresh_conflict_state(ConcordiaClient& client, const std::string&
                                               body}));
     } catch (...) {
     }
-    return {static_cast<int>(conflicts.size()), "⚠" + std::to_string(conflicts.size())};
+    return {checked_narrow<int>(conflicts.size()), "⚠" + std::to_string(conflicts.size())};
 }
 
 }  // namespace lictor

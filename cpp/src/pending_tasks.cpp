@@ -4,6 +4,7 @@
 #include <regex>
 
 #include "lictor/contracts/contract_runtime.hpp"
+#include "lictor/numeric.hpp"
 
 namespace lictor {
 
@@ -91,7 +92,7 @@ int refresh_pending_tasks_skill(ConcordiaClient& client, const std::string& sess
                                               body}));
     } catch (...) {
     }
-    return static_cast<int>(tasks.size());
+    return checked_narrow<int>(tasks.size());
 }
 
 }  // namespace lictor
