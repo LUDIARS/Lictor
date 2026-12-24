@@ -9,7 +9,7 @@
 
 namespace lictor {
 
-std::optional<std::string> explicit_codex_resume_thread_id(const std::vector<std::string>& args) {
+std::optional<std::string> explicit_codex_resume_thread_id(std::span<const std::string> args) {
     if (args.empty() || args[0] != "resume") return std::nullopt;
     if (args.size() < 2 || args[1].empty()) return std::nullopt;
     static const std::regex re("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",

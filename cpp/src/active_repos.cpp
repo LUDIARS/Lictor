@@ -107,7 +107,7 @@ std::function<std::string(const std::string&)> create_active_repo_root_resolver(
     };
 }
 
-std::vector<std::string> resolve_active_repo_roots(const std::vector<std::string>& repos) {
+std::vector<std::string> resolve_active_repo_roots(std::span<const std::string> repos) {
     static const auto resolver = create_active_repo_root_resolver();
     std::vector<std::string> roots;
     std::set<std::string> seen;
@@ -124,7 +124,7 @@ std::vector<std::string> resolve_active_repo_roots(const std::vector<std::string
     return roots;
 }
 
-std::string pick_active_repo(const std::vector<std::string>& repos, const std::string& fallback) {
+std::string pick_active_repo(std::span<const std::string> repos, const std::string& fallback) {
     return repos.empty() ? fallback : repos.back();
 }
 

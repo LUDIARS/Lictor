@@ -43,7 +43,7 @@ std::optional<std::string> resolve_structor_path(const proc::Env& env, bool wind
     return node_path::win32::join({local, "Structor", "bin", "structor.exe"});
 }
 
-ExecOutput exec_structor(const std::string& file, const std::vector<std::string>& args, int timeout_ms) {
+ExecOutput exec_structor(const std::string& file, std::span<const std::string> args, int timeout_ms) {
     proc::RunOptions o;
     o.timeout_ms = timeout_ms;
     o.max_buffer = kOutputMaxBytes;
@@ -87,7 +87,7 @@ StructorOutcome classify_structor_output(const ExecOutput& output) {
     return o;
 }
 
-StructorOutcome run_structor(const std::vector<std::string>& args, const proc::Env& env, const ExecFn& exec, int timeout_ms) {
+StructorOutcome run_structor(std::span<const std::string> args, const proc::Env& env, const ExecFn& exec, int timeout_ms) {
     const auto file = resolve_structor_path(env);
     if (!file)
         return {"unavailable", std::nullopt, std::nullopt, std::nullopt,

@@ -2,6 +2,7 @@
 #pragma once
 // src/task-set-args.ts
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,6 @@ struct TaskSetParse {
     std::string error;  // when !ok && !help
 };
 extern const char* const kTaskSetUsage;
-TaskSetParse parse_task_set_args(const std::vector<std::string>& args, const std::string& cwd);
+TaskSetParse parse_task_set_args(std::span<const std::string> args, const std::string& cwd);
 
 }  // namespace lictor

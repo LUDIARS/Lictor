@@ -8,6 +8,7 @@
 // at a time. The returned text and the deltas are the same; the deltas just
 // arrive together at the end instead of as they are generated.
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,7 +21,7 @@ struct ChatMessage {
     std::string role;
     std::string content;
 };
-Json chat_messages_json(const std::vector<ChatMessage>& messages);
+Json chat_messages_json(std::span<const ChatMessage> messages);
 
 struct OllamaClientOptions {
     std::string base_url;
@@ -32,8 +33,8 @@ struct OllamaClientOptions {
 
 // Throws std::runtime_error ("local LLM http <status>: ...", "fetch failed",
 // "This operation was aborted").
-std::string chat_stream(const std::vector<ChatMessage>& messages, const OllamaClientOptions& opts,
+std::string chat_stream(std::span<const ChatMessage> messages, const OllamaClientOptions& opts,
                         const std::function<void(const std::string&)>& on_token);
-std::string chat(const std::vector<ChatMessage>& messages, const OllamaClientOptions& opts);
+std::string chat(std::span<const ChatMessage> messages, const OllamaClientOptions& opts);
 
 }  // namespace lictor::local_agent

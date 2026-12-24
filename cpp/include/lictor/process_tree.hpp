@@ -3,8 +3,8 @@
 // src/process-tree.ts
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
-#include <vector>
 
 #include "lictor/process.hpp"
 
@@ -13,7 +13,7 @@ namespace lictor {
 struct WindowsTreeKillOptions {
     std::optional<int> timeout_ms;  // default 30000
     // Injectable process runner (tests). Default proc::run.
-    std::function<proc::RunResult(const std::string&, const std::vector<std::string>&, const proc::RunOptions&)> run_process;
+    std::function<proc::RunResult(const std::string&, std::span<const std::string>, const proc::RunOptions&)> run_process;
 };
 
 struct ProcessTreeTerminationOptions {

@@ -40,7 +40,7 @@ std::vector<std::string> node_repl_disable_args(const std::optional<CodexSandbox
     return {"-c", "mcp_servers.node_repl.enabled=false"};
 }
 
-std::vector<std::string> codex_app_server_config_args(const std::vector<std::string>& provider_args) {
+std::vector<std::string> codex_app_server_config_args(std::span<const std::string> provider_args) {
     std::vector<std::string> out;
     for (std::size_t i = 0; i < provider_args.size(); ++i) {
         const std::string& arg = provider_args[i];

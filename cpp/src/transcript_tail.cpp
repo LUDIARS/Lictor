@@ -341,7 +341,7 @@ void refresh_claim(const std::string& claim_path) {
     fs::last_write_time(platform::to_fs_path(claim_path), fs::file_time_type::clock::now(), ec);  // best-effort
 }
 
-CodexBindDecision decide_codex_initial_bind(const std::vector<CodexBindCandidate>& candidates) {
+CodexBindDecision decide_codex_initial_bind(std::span<const CodexBindCandidate> candidates) {
     std::vector<const CodexBindCandidate*> with_id;
     for (const auto& c : candidates)
         if (c.session_id && !c.session_id->empty()) with_id.push_back(&c);

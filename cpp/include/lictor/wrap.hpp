@@ -3,6 +3,7 @@
 // src/wrap.ts — run a provider CLI inside a pty with the Lictor sidecar,
 // Concordia registration, transcript relay and inject plumbing.
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,6 @@ proc::Env strip_child_session_env(const proc::Env& env, const ProviderConfig& pr
 // Blocks for the lifetime of the wrapped session; the process exits from the
 // pty's exit handler (or /v1/shutdown). Returns only on the headless Codex
 // delegation path. Throws on start-up failure. Caller holds the js lock.
-void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& provider);
+void run_wrapped(std::span<const std::string> args, const ProviderConfig& provider);
 
 }  // namespace lictor

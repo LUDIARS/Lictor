@@ -7,6 +7,7 @@
 #include <cwchar>
 #include <filesystem>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <thread>
 
@@ -82,7 +83,7 @@ std::wstring quote_arg(const std::wstring& arg) {
     return out;
 }
 
-std::wstring build_command_line(const std::string& file, const std::vector<std::string>& args, bool shell) {
+std::wstring build_command_line(const std::string& file, std::span<const std::string> args, bool shell) {
     if (shell) {
         // Node: cmd.exe /d /s /c "<file args...>" with verbatim arguments.
         std::string joined = file;
@@ -143,7 +144,7 @@ struct WinProcess {
     HANDLE err_r = nullptr;
 };
 
-WinProcess start_process(const std::string& file, const std::vector<std::string>& args, const std::optional<std::string>& cwd,
+WinProcess start_process(const std::string& file, std::span<const std::string> args, const std::optional<std::string>& cwd,
                          const std::optional<Env>& env_opt, bool pipe_in, bool pipe_out, bool pipe_err, bool detached,
                          bool shell) {
     const Env env = env_opt ? *env_opt : current_env();
@@ -236,7 +237,7 @@ Env current_env() {
     return env;
 }
 
-RunResult run(const std::string& file, const std::vector<std::string>& args, const RunOptions& opts) {
+RunResult run(const std::string& file, std::span<const std::string> args, const RunOptions& opts) {
     RunResult r;
     rt::Await a;
     WinProcess wp;
@@ -357,14 +358,14 @@ void Child::start() {
     });
 }
 
-std::shared_ptr<Child> spawn(const std::string& file, const std::vector<std::string>& args, const SpawnOptions& opts) {
+std::shared_ptr<Child> spawn(const std::string& file, std::span<const std::string> args, const SpawnOptions& opts) {
     auto impl = std::make_unique<Child::Impl>();
     impl->wp = start_process(file, args, opts.cwd, opts.env, opts.pipe_stdin, opts.pipe_stdout, opts.pipe_stderr,
                              false, opts.shell);
     return std::make_shared<Child>(std::move(impl));
 }
 
-std::optional<int> spawn_detached(const std::string& file, const std::vector<std::string>& args, const SpawnOptions& opts) {
+std::optional<int> spawn_detached(const std::string& file, std::span<const std::string> args, const SpawnOptions& opts) {
     try {
         WinProcess wp = start_process(file, args, opts.cwd, opts.env, false, false, false, true, opts.shell);
         ::CloseHandle(wp.process);

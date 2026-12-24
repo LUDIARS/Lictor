@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -111,7 +112,7 @@ struct CodexBindDecision {
     std::string session_id;          // Bind
     std::vector<std::string> paths;  // Ambiguous
 };
-CodexBindDecision decide_codex_initial_bind(const std::vector<CodexBindCandidate>& candidates);
+CodexBindDecision decide_codex_initial_bind(std::span<const CodexBindCandidate> candidates);
 
 TranscriptReadResult read_recent_from_file(const std::optional<std::string>& jsonl_path, double limit, bool raw);
 

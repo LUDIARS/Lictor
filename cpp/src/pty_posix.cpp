@@ -14,6 +14,7 @@
 #include <deque>
 #include <fcntl.h>
 #include <mutex>
+#include <span>
 #include <poll.h>
 #include <pthread.h>
 #include <stdexcept>
@@ -260,7 +261,7 @@ void Pty::start() {
     }).detach();
 }
 
-std::shared_ptr<Pty> spawn(const std::string& file, const std::vector<std::string>& args, const SpawnOptions& opts) {
+std::shared_ptr<Pty> spawn(const std::string& file, std::span<const std::string> args, const SpawnOptions& opts) {
     // UnixTerminal: env = {...opt.env}; env.PWD = cwd; env.TERM = name.
     proc::Env env = opts.env ? *opts.env : proc::current_env();
     const std::string cwd = opts.cwd ? *opts.cwd : platform::current_dir();

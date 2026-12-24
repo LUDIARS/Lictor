@@ -2,6 +2,7 @@
 #pragma once
 // src/provider-runtime-metadata.ts: --model / --effort from the provider args.
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,6 @@ struct ProviderRuntimeMetadata {
     Json to_json() const;  // { model?, effort? } or { effort?, model? }
 };
 
-ProviderRuntimeMetadata provider_runtime_metadata(const std::string& provider_name, const std::vector<std::string>& args);
+ProviderRuntimeMetadata provider_runtime_metadata(const std::string& provider_name, std::span<const std::string> args);
 
 }  // namespace lictor

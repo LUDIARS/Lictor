@@ -2,6 +2,7 @@
 #pragma once
 // src/codex-transcript-successor.ts
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,7 +21,7 @@ struct OwnedCodexConversation {
 
 // A later top-level conversation belonging to this exact Lictor wrapper.
 std::optional<OwnedCodexConversation> find_codex_transcript_successor(
-    const CodexTranscriptCandidate& current, const std::vector<CodexTranscriptCandidate>& candidates,
+    const CodexTranscriptCandidate& current, std::span<const CodexTranscriptCandidate> candidates,
     const std::string& owner, const std::optional<std::string>& expected_originator);
 
 }  // namespace lictor

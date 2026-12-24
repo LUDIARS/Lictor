@@ -5,7 +5,7 @@ namespace lictor {
 
 Json json_opt_string(const std::optional<std::string>& v) { return v ? Json(*v) : Json(nullptr); }
 
-Json json_string_array(const std::vector<std::string>& v) {
+Json json_string_array(std::span<const std::string> v) {
     Json::Array a;
     for (const auto& s : v) a.emplace_back(s);
     return Json(std::move(a));

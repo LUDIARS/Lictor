@@ -50,7 +50,7 @@ std::optional<OwnedCodexConversation> owned_conversation(const CodexTranscriptCa
 }  // namespace
 
 std::optional<OwnedCodexConversation> find_codex_transcript_successor(
-    const CodexTranscriptCandidate& current, const std::vector<CodexTranscriptCandidate>& candidates,
+    const CodexTranscriptCandidate& current, std::span<const CodexTranscriptCandidate> candidates,
     const std::string& owner, const std::optional<std::string>& expected_originator) {
     // Custom/shared originators are not proof of ownership across session IDs.
     if (owner.empty() || expected_originator != "lictor:" + owner) return std::nullopt;

@@ -66,7 +66,7 @@ ChatText decode_chat_text(const std::string& bytes) {
         });
 }
 
-ChatInput resolve_chat_input(const std::vector<std::string>& args) {
+ChatInput resolve_chat_input(std::span<const std::string> args) {
     if (args.empty() || args[0].empty() || str::starts_with(args[0], "--text-file")) return {"", "", "invalid_arguments"};
     const std::string& channel = args[0];
     const std::vector<std::string> body(args.begin() + 1, args.end());

@@ -4,6 +4,7 @@
 // string helpers with JS semantics, JSON access helpers.
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -59,7 +60,7 @@ std::string trim(std::string_view s);  // String.prototype.trim
 bool starts_with(std::string_view s, std::string_view p);
 bool ends_with(std::string_view s, std::string_view p);
 std::vector<std::string> split(std::string_view s, std::string_view sep);  // String.prototype.split(sep)
-std::string join(const std::vector<std::string>& parts, std::string_view sep);
+std::string join(std::span<const std::string> parts, std::string_view sep);
 std::string to_lower_ascii(std::string_view s);
 std::string replace_all(std::string_view s, std::string_view from, std::string_view to);
 // s.slice(0, n) counted in UTF-16 units (keeps valid UTF-8 on the C++ side).

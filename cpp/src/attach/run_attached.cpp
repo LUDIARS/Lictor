@@ -144,7 +144,7 @@ const ProviderConfig& claude_provider() {
 }
 }  // namespace
 
-int run_attached(const std::vector<std::string>& argv) {
+int run_attached(std::span<const std::string> argv) {
     rt::JsScope js;
     // Before anything reads the environment or starts a child.
     const auto owner_stamp = take_owner_stamp_from_process();

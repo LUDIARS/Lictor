@@ -155,7 +155,7 @@ std::vector<std::string> split(std::string_view s, std::string_view sep) {
     }
 }
 
-std::string join(const std::vector<std::string>& parts, std::string_view sep) {
+std::string join(std::span<const std::string> parts, std::string_view sep) {
     std::string out;
     for (std::size_t i = 0; i < parts.size(); ++i) {
         if (i) out += sep;

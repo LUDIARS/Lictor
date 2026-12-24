@@ -148,7 +148,7 @@ bool rule_matches(const std::string& rule, const std::string& tool_name, const s
     return normalized == specifier || str::starts_with(normalized, specifier + "/");
 }
 
-std::optional<RuleMatch> match_permission_rule(const std::vector<PermissionRuleLayer>& layers,
+std::optional<RuleMatch> match_permission_rule(std::span<const PermissionRuleLayer> layers,
                                                const std::string& tool_name, const std::optional<Json>& tool_input) {
     for (const char* effect : {"deny", "ask", "allow"}) {
         for (const auto& layer : layers) {

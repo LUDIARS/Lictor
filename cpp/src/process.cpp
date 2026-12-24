@@ -25,7 +25,7 @@ std::string detail::standard_signal_name(int sig) {
     return it != names.end() ? it->second : std::to_string(sig);
 }
 
-std::string run_checked(const std::string& file, const std::vector<std::string>& args, const RunOptions& opts) {
+std::string run_checked(const std::string& file, std::span<const std::string> args, const RunOptions& opts) {
     const RunResult r = run(file, args, opts);
     if (r.error) throw std::runtime_error(*r.error);
     if (r.timed_out) throw std::runtime_error("Command timed out: " + file);

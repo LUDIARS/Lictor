@@ -95,7 +95,7 @@ std::vector<std::string> structor_args(const WorktreeRequest& r) {
     return {"--json", "branch", "remove", r.repo, r.branch};
 }
 
-std::optional<WorktreeRequest> build_worktree_cli_request(const std::vector<std::string>& args, const std::string& cwd) {
+std::optional<WorktreeRequest> build_worktree_cli_request(std::span<const std::string> args, const std::string& cwd) {
     if (args.empty()) return std::nullopt;
     const std::string& op = args[0];
     const std::vector<std::string> rest(args.begin() + 1, args.end());

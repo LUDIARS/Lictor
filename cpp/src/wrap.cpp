@@ -364,7 +364,7 @@ void erase_open_marker(WrapState& s, long long qid) {
 
 }  // namespace
 
-void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& provider_in) {
+void run_wrapped(std::span<const std::string> args, const ProviderConfig& provider_in) {
     const auto provider_ptr = std::make_shared<const ProviderConfig>(provider_in);
     const ProviderConfig& provider = *provider_ptr;
     const auto S = std::make_shared<WrapState>();
@@ -517,7 +517,7 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
     ip_in.env = process_env;
     ip_in.provider = &provider;
     if (session_store && session_store->add_session_dir && injector) ip_in.session_dir = injector->session_dir();
-    ip_in.user_args = args;
+    ip_in.user_args.assign(args.begin(), args.end());
     const InitialPromptPlan initial_prompt = plan_initial_prompt(ip_in);
     if (initial_prompt.kind == InitialPromptPlanKind::Argument) {
         S->saw_session_turn = true;

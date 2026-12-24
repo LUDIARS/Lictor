@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,7 +64,7 @@ private:
 // be created (Windows: also "File not found: <file>"). On POSIX an exec
 // failure shows up as node-pty's: "execvp(3) failed.: ..." printed in the pty
 // and exit code 1.
-std::shared_ptr<Pty> spawn(const std::string& file, const std::vector<std::string>& args,
+std::shared_ptr<Pty> spawn(const std::string& file, std::span<const std::string> args,
                            const SpawnOptions& opts = {});
 
 // Streaming UTF-8 decoder with Node's StringDecoder chunking (exposed for the

@@ -47,7 +47,7 @@ bool is_unsettled_tail(const AgyAssistantStep& step, const AgyRow* next) {
     return next == nullptr && !step.has_tool_calls && !(step.status == AGY_DONE && has_text(step.text));
 }
 
-std::vector<TranscriptFrameInput> AgyTurns::consume(const std::vector<AgyRow>& rows, std::size_t limit,
+std::vector<TranscriptFrameInput> AgyTurns::consume(std::span<const AgyRow> rows, std::size_t limit,
                                                     std::int64_t now, std::optional<std::int64_t> terminal_done_at,
                                                     bool allow_storage_idle) {
     std::vector<TranscriptFrameInput> frames;

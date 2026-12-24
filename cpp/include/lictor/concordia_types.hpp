@@ -4,6 +4,7 @@
 // Responses stay as Json (Concordia may add fields); the structs below are
 // the request bodies Lictor builds, serialized in the TS key order.
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,6 @@ struct SessionPatch {
 
 // Helpers shared by the *_json writers.
 Json json_opt_string(const std::optional<std::string>& v);
-Json json_string_array(const std::vector<std::string>& v);
+Json json_string_array(std::span<const std::string> v);
 
 }  // namespace lictor
