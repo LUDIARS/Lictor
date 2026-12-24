@@ -43,9 +43,9 @@ Lictor は Concordia（loopback `127.0.0.1:11111`、`CONCORDIA_HOST`/`CONCORDIA_
 
 - C++ 版の Concordia は、セッションの登録、配送、委託、実装の道具を持たない。登録と委託は Nexus が受ける決定
   (Concordia の `spec/plan/2026-12-22-lictor-execution-side.md`、2026-12-22〜23) で、その受け口は Nexus にまだ無い。
-- そのため、**Concordia を C++ 版へ替えると、今の Lictor は登録できず、中継の口のほとんどが失敗する。** 残るのは競合確認と
-  local PR の提出だけになる。Lictor の側は、登録に失敗しても単独で動き続ける。
-- 替える前に要るのは、登録先を分ける設定 (`NEXUS_HOST`、`NEXUS_PORT`)、Nexus の受け口の
+- そのため、**Concordia を C++ 版へ替えると、今の Lictor は登録できず、中継の口のほとんどが失敗する。** 残るのは競合確認、
+  local PR の提出、サービスの操作だけになる。Lictor の側は、登録に失敗しても単独で動き続ける。
+- 替える前に要るのは、登録先を分ける設定 (`NEXUS_HOST`、`NEXUS_PORT`) と、Nexus の受け口の
   二つである。`NEXUS_*` が無いときは、今と同じ動きにする。
 
 ## セッション秘密と本人の端末印（`actio:ac7a1717-06f5-43c6-b291-168cd44fb1e1`）
