@@ -82,6 +82,44 @@ jobs:
           name: lictor-linux-x64
           path: lictor-linux-x64.tar.gz
 
+  # clang でもビルドとテストが通ることを確かめる (AIFormat §C4.11 の想定コンパイラは clang と MSVC)。
+  # 19 以上にするのは、 18 では libstdc++ の std::expected が使えないため。
+  linux-clang:
+    runs-on: ubuntu-24.04
+    env:
+      CC: clang-19
+      CXX: clang++-19
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LUDIARS/Portus
+          ref: ${{ env.PORTUS_REF }}
+          path: .ci/portus
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LUDIARS/Lorica
+          ref: ${{ env.LORICA_REF }}
+          path: .ci/lorica
+          persist-credentials: false
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev clang-19
+      - name: Install Lorica
+        run: |
+          cmake -S .ci/lorica -B lorica-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build lorica-build --config Release
+          cmake --install lorica-build --config Release --prefix "${{ runner.temp }}/lorica"
+      - name: Configure
+        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
   windows:
     runs-on: windows-latest
     env:
