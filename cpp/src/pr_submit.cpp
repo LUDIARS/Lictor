@@ -3,6 +3,7 @@
 
 #include <regex>
 
+#include "lictor/concordia.hpp"
 #include "lictor/contracts/contract_runtime.hpp"
 #include "lictor/http.hpp"
 
@@ -26,9 +27,7 @@ Json request_direct_local_pr(const std::string& base_url, const std::string& ses
     }
     if (res.status == 408 || res.status == 502 || res.status == 504) throw PrSubmissionUnknownError();
     if (res.status >= 300 && res.status < 400) throw PrSubmissionUnknownError();  // redirect: "error"
-    if (!res.ok())
-        throw std::runtime_error(std::string("Concordia POST ") + kPath + ": HTTP " + std::to_string(res.status) + " " +
-                                 str::slice_units(res.body, 200));
+    if (!res.ok()) throw concordia_response_error("POST", kPath, res.status, res.body);
     if (res.body.empty()) return Json::object();
     const auto v = js::parse(res.body);
     if (!v) throw PrSubmissionUnknownError();

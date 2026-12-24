@@ -169,20 +169,20 @@ status: draft
 | `limit` | 整数 | 任意 (50) | 1〜500。外れた値は端に寄せる |
 | `raw` | `1` か `true` | 任意 | 付けると、要約した `frames` の代わりに元の行を `lines` で返す |
 
-応答は `path` (文字列か null)、`available`、`total_lines`、`returned`、`frames` か `lines`。応答は 1 MiB までとし、
+応答は `path` (文字列か null)、`available`、`total_lines`、`returned`、`truncated`、`frames` か `lines`。中身は 1 MB までとし、
 収まらない分は古い行から落として `truncated:true` を付ける。
 
 | HTTP | 条件 | 復旧 |
 |---|---|---|
 | 503 | transcript を追っていない (Concordia が無い、端末が無い) | 使わない |
 
-現物との差 (2026-12-25、19856b0): 応答の大きさに上限が無く、`truncated` も無い。呼ぶたびにファイルの全体を読む。
+現物との差 (2026-12-25): 呼ぶたびにファイルの全体を読む。
 
 | 入力・状況 | 期待結果 |
 |---|---|
 | `limit=1` | 最後の 1 行 |
 | まだファイルが無い | 200。`available` は `false` |
-| 長い道具の出力を含む 500 行 | 1 MiB 以下の応答。`truncated:true` |
+| 長い道具の出力を含む 500 行 | 1 MB 以下の中身。`truncated:true` |
 
 ## session.transcript.repin
 
@@ -301,7 +301,7 @@ session-shutdown
 応答は `{"ok":true,"mode":"graceful"|"immediate"}`。`graceful` は、5 分のあいだ動きが無いか、30 分たったら終える。
 端末が無ければ 503。
 
-現物との差 (2026-12-25、19856b0): 本文が壊れていても断らず、`graceful` として受ける。終わったことは呼び出し側へ返らず、
+現物との差 (2026-12-25、19856b0): 終わったことは呼び出し側へ返らず、
 Concordia は登録の切断で知る。
 
 | 入力・状況 | 期待結果 |

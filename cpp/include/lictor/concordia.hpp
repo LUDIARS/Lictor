@@ -39,8 +39,21 @@ struct RegisteredSession {
 // Thrown by every ConcordiaClient call on HTTP failure ("Concordia <M> <path>: HTTP ...").
 class ConcordiaError : public std::runtime_error {
 public:
-    using std::runtime_error::runtime_error;
+    enum class Kind {
+        rejected,         // Concordia answered 4xx
+        unavailable,      // nothing was done: no connection, or a read without an answer
+        outcome_unknown,  // sent, but no usable answer: it may have taken effect
+    };
+    ConcordiaError(Kind kind, const std::string& message, int status = 0, std::string word = "")
+        : std::runtime_error(message), kind(kind), status(status), word(std::move(word)) {}
+    const Kind kind;
+    const int status;        // the 4xx of a rejection, otherwise 0
+    const std::string word;  // the `error` of a rejection, or ""
 };
+
+// The error for a non-2xx answer to `method` `path`.
+ConcordiaError concordia_response_error(const std::string& method, const std::string& path, int status,
+                                        const std::string& body);
 
 using WsMessageHandler = std::function<void(const Json& msg)>;
 

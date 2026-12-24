@@ -5,6 +5,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <future>
 #include <memory>
@@ -14,6 +15,7 @@
 #include <string>
 #include <utility>
 
+#include "lictor/fs_rpc.hpp"
 #include "lictor/fs_stat.hpp"
 #include "lictor/js_json.hpp"
 #include "lictor/jsutil.hpp"
@@ -26,6 +28,7 @@
 #include "lictor/sidecar.hpp"
 #include "lictor/terminal.hpp"
 #include "lictor/text.hpp"
+#include "lictor/transcript_tail.hpp"
 #include "lictor/version.hpp"
 #include "portus/event_loop.hpp"
 #include "portus/http.hpp"
@@ -250,6 +253,58 @@ void file_helpers() {
     fsx::remove_all(dir);
 }
 
+// Reads for a remote caller end in time, keep to a size and stay inside the working folder.
+void bounded_reads() {
+    namespace fsx = lictor::fsx;
+    namespace np = lictor::node_path::native;
+    const std::string dir = np::join({fsx::tmp_dir(), "lictor-reads-" + lictor::str::uuid()});
+    const std::string work = np::join({dir, "work"});
+    fsx::mkdirp(work);
+    fsx::write_atomic(np::join({dir, "outside.txt"}), "needle outside");
+    fsx::write_atomic(np::join({work, "a.txt"}), "first\nneedle here\n");
+
+    const auto hits = [&](const std::string& pattern, lictor::FsGrepOptions o = {}) { return lictor::fs_grep(work, pattern, o); };
+    lictor::Json found = hits("needle\\s+h");
+    check(found.at("hits").items().size() == 1 && found.at("hits").items()[0].at("line").as_number() == 2 &&
+              found.at("truncated") == lictor::Json(false),
+          "a search finds the line");
+
+    // A minified file: std::regex would recurse once per character.
+    fsx::write_atomic(np::join({work, "min.js"}), std::string(500'000, 'a') + "needle");
+    found = hits("(a|b)*needle");
+    check(found.at("hits").items().empty() == false && found.at("truncated") == lictor::Json(true),
+          "a long line is searched only at its start, and the answer says so");
+
+    fsx::write_atomic(np::join({work, "slow.txt"}), std::string(60, 'x') + "!");
+    lictor::FsGrepOptions quick;
+    quick.deadline_ms = 200;
+    const auto start = std::chrono::steady_clock::now();
+    found = hits("^(x+x+)+y$", quick);
+    check(found.at("truncated") == lictor::Json(true) && std::chrono::steady_clock::now() - start < std::chrono::seconds(3),
+          "a pattern that backtracks forever stops at the deadline");
+
+    check(lictor::fs_read(work, "../outside.txt").find("error") != nullptr, "a path out of the folder is refused");
+    std::error_code ec;
+    std::filesystem::create_symlink(lictor::platform::to_fs_path(np::join({dir, "outside.txt"})),
+                                    lictor::platform::to_fs_path(np::join({work, "link.txt"})), ec);
+    if (!ec) {  // Windows needs a privilege to make links
+        const lictor::Json read = lictor::fs_read(work, "link.txt");
+        check(read.find("content") == nullptr && read.at("error").as_string() == "path escapes cwd", "a link out of the folder is refused");
+    }
+    check(lictor::fs_read(work, "a.txt").find("content") != nullptr, "a file in the folder is read");
+    check(lictor::fs_read(work, "missing.txt").at("error").as_string().starts_with("ENOENT"), "a missing file is still ENOENT");
+    fsx::remove_all(dir);
+
+    lictor::TranscriptReadResult recent;
+    recent.lines = std::vector<lictor::Json>{lictor::Json("oldest"), lictor::Json(std::string(50, 'm')), lictor::Json("newest")};
+    recent.returned = 3;
+    lictor::keep_newest(recent, 70);
+    check(recent.lines->size() == 2 && recent.returned == 2 && recent.truncated && recent.lines->back() == lictor::Json("newest"),
+          "a transcript answer drops its oldest lines");
+    lictor::keep_newest(recent, 1000);
+    check(recent.lines->size() == 2, "a small transcript answer is kept whole");
+}
+
 void process_helpers() {
     namespace proc = lictor::proc;
     const bool win = lictor::platform::is_windows();
@@ -397,6 +452,56 @@ private:
     std::unique_ptr<portus::HttpServer> server_;
 };
 
+// How a relay reports what Concordia said, and that it never posts twice.
+void relay_failures() {
+    std::mutex mu;
+    int posts = 0;
+    int answer = 200;
+    portus::HttpServerOptions options;
+    options.routes.emplace_back("POST", "/v1/chat", [&](portus::RequestContext&) -> portus::Reply {
+        std::lock_guard lock(mu);
+        ++posts;
+        return portus::Reply(answer, answer == 200 ? "{\"id\":1}" : "{\"error\":\"attachment_denied\"}");
+    });
+    portus::HttpServer concordia(lictor::rt::loop(), std::move(options));
+    const int port = concordia.listen(0, "127.0.0.1");
+
+    auto ctx = std::make_shared<lictor::SidecarContext>();
+    ctx->session_id = "s1";
+    lictor::ConcordiaConfig cfg;
+    cfg.base_url = "http://127.0.0.1:" + std::to_string(port);
+    ctx->concordia = std::make_shared<lictor::ConcordiaClient>(cfg);
+    const auto sidecar = lictor::start_sidecar(ctx);
+    // "<status> <body> <posts that reached Concordia>"
+    const auto send = [&](const std::string& path, const std::string& body, const std::string& method = "POST") {
+        const int before = posts;
+        portus::FetchRequest req;
+        req.method = method;
+        if (method == "POST") req.body = body;
+        const auto res = portus::fetch("http://127.0.0.1:" + std::to_string(sidecar->port) + path, req);
+        return std::to_string(res.status) + " " + res.body + " " + std::to_string(posts - before);
+    };
+    const std::string chat = R"({"channel":"system","text":"x"})";
+    const std::string file = R"({"files":["/tmp/a.txt"]})";
+
+    check(send("/v1/chat", chat) == R"(200 {"id":1} 1)", "a relay passes the answer on");
+    check(send("/v1/chat", R"({"channel":"system","text":"x","attachment_paths":["/a",1]})") ==
+              R"(400 {"error":"attachment_paths must be an array of strings"} 0)",
+          "a bad attachment path is refused, not dropped");
+    answer = 404;
+    check(send("/v1/chat", chat) == R"(404 {"error":"attachment_denied"} 1)", "a refusal keeps its status and word");
+    check(send("/v1/internal/send-file", file) == R"x(502 {"ok":false,"error":"attachment relay failed (HTTP 404)"} 2)x",
+          "a refused file is announced as text once: " + send("/v1/internal/send-file", file));
+    answer = 500;
+    check(send("/v1/chat", chat) == R"(502 {"error":"concordia_outcome_unknown"} 1)", "a server error leaves the outcome unknown");
+    check(send("/v1/internal/send-file", file) == R"(502 {"ok":false,"error":"concordia_outcome_unknown"} 1)",
+          "a file with an unknown outcome is not announced again");
+    check(send("/v1/internal/force-exit", "{oops") == R"(400 {"error":"invalid JSON"} 0)", "force-exit refuses a broken body");
+    concordia.close();
+    check(send("/v1/chat", chat) == R"(502 {"error":"concordia_unavailable"} 0)", "no connection: " + send("/v1/chat", chat));
+    sidecar->close();
+}
+
 // Relays that wait on a Concordia that does not answer end by themselves and leave room for the rest.
 void relays_do_not_block_the_sidecar() {
     using clock = std::chrono::steady_clock;
@@ -410,7 +515,7 @@ void relays_do_not_block_the_sidecar() {
     cfg.base_url = "http://127.0.0.1:" + std::to_string(concordia.port);
     ctx->concordia = std::make_shared<lictor::ConcordiaClient>(cfg);
     ctx->permission_audit = std::make_shared<lictor::PermissionAuditWriter>(
-        lictor::PermissionAuditWriter{[](const lictor::PermissionAuditEntry&) {}});
+        lictor::PermissionAuditWriter{[](const lictor::PermissionAuditEntry&) {}, std::nullopt});
     const auto sidecar = lictor::start_sidecar(ctx);
     const std::string base = "http://127.0.0.1:" + std::to_string(sidecar->port);
     const auto post = [&](const std::string& path, const std::string& body) {
@@ -421,15 +526,16 @@ void relays_do_not_block_the_sidecar() {
     };
 
     auto start = clock::now();
-    std::vector<std::future<int>> relays;
+    std::vector<std::future<std::string>> relays;
     for (int i = 0; i < 8; ++i)
-        relays.push_back(std::async(std::launch::async, [&] { return post("/v1/chat", R"({"channel":"system","text":"x"})").status; }));
+        relays.push_back(std::async(std::launch::async, [&] { return post("/v1/chat", R"({"channel":"system","text":"x"})").body; }));
     check(concordia.wait_requests(8), "eight relays wait on Concordia");
     const auto asked = clock::now();
     check(portus::fetch(base + "/v1/health").status == 200 && ms_since(asked) < 1000, "health answers while eight relays wait");
     const auto busy = post("/v1/event", R"({"kind":"x"})");
     check(busy.status == 503 && busy.body == R"({"error":"relay_busy"})", "a ninth relay is refused: " + busy.body);
-    for (auto& r : relays) check(r.get() >= 500, "a relay without an answer fails");
+    for (auto& r : relays)
+        check(r.get() == R"({"error":"concordia_outcome_unknown"})", "a post without an answer has an unknown outcome");
     check(ms_since(start) < 6000, "a relay ends at its own deadline");
 
     start = clock::now();
@@ -451,9 +557,11 @@ int main(int argc, char** argv) {
     node_cases(argv[2]);
     number_conversions();
     file_helpers();
+    bounded_reads();
     process_helpers();
     sidecar_routes();
     relays_do_not_block_the_sidecar();
+    relay_failures();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

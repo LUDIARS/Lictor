@@ -76,6 +76,16 @@ Reply write_json(int status, const Json& body) {
 
 Reply error(int status, const std::string& message) { return write_json(status, Json::object({{"error", message}})); }
 
+// A relay that Concordia did not carry out (spec/interface/sidecar-relay.md).
+Reply relay_error(const ConcordiaError& e) {
+    switch (e.kind) {
+        case ConcordiaError::Kind::rejected: return error(e.status, e.word.empty() ? "concordia_rejected" : e.word);
+        case ConcordiaError::Kind::unavailable: return error(502, "concordia_unavailable");
+        case ConcordiaError::Kind::outcome_unknown: break;
+    }
+    return error(502, "concordia_outcome_unknown");
+}
+
 struct JsonResult {
     bool ok = false;
     Json value;
@@ -172,9 +182,9 @@ constexpr int kWorkerThreads = 12;
 constexpr int kMaxWaiting = 8;
 constexpr int kSendFileTimeoutMs = 8'000;  // the hook waits 15 s
 
-// Routes that wait on Concordia or Structor before they answer.
+// Routes that wait on Concordia or Structor before they answer, or search files for seconds.
 bool waits_on_others(const std::string& method, const std::string& path) {
-    if (method == "GET") return str::starts_with(path, "/v1/conflicts");
+    if (method == "GET") return str::starts_with(path, "/v1/conflicts") || str::starts_with(path, "/v1/fs/grep");
     if (method != "POST") return false;
     static constexpr std::string_view kPaths[] = {
         "/v1/chat", "/v1/report", "/v1/event", "/v1/lictor/task", "/v1/pr/submit", "/v1/worktree",
@@ -417,14 +427,14 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         chat.scope = str_of(p, "scope");
         if (const Json* r = field(p, "in_reply_to"); r && r->is_number()) chat.in_reply_to = r->as_number();
         chat.discord_channel_id = resolve_discord_channel_id(c, *channel);
-        if (const Json* a = field(p, "attachment_paths"); a && a->is_array()) {
+        if (const Json* a = field(p, "attachment_paths"); a && !a->is_null()) {
+            // Posting without the files would hide the mistake from the caller.
+            const auto is_string = [](const Json& e) { return e.is_string(); };
+            if (!a->is_array() || !std::all_of(a->items().begin(), a->items().end(), is_string))
+                return error(400, "attachment_paths must be an array of strings");
             std::vector<std::string> paths;
-            bool all = true;
-            for (const auto& e : a->items()) {
-                if (!e.is_string()) all = false;
-                else paths.push_back(e.as_string());
-            }
-            if (all) chat.attachment_paths = std::move(paths);
+            for (const auto& e : a->items()) paths.push_back(e.as_string());
+            chat.attachment_paths = std::move(paths);
         }
         const Json reply = c.concordia->chat(chat);
         return write_json(200, reply);
@@ -489,7 +499,12 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
 
     if (method == "DELETE" && str::starts_with(url, "/v1/skill/")) {
         if (!c.injector) return error(503, "skill injector not initialized");
-        const std::string name = decode_uri_component(std::string_view(url).substr(10));
+        std::string name;
+        try {
+            name = decode_uri_component(std::string_view(url).substr(10));
+        } catch (const std::exception&) {
+            return error(400, "skill name is not a valid URI component");
+        }
         const bool ok = c.injector->delete_skill(name);
         return write_json(ok ? 200 : 404, Json::object({{"ok", ok}}));
     }
@@ -637,7 +652,12 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         FsGrepOptions o;
         o.path = query_param(rc, "path");
         o.flags = query_param(rc, "flags");
-        const Json out = fs_grep(c.meta.cwd, query_param(rc, "pattern").value_or(""), o);
+        const std::string cwd = c.meta.cwd;
+        const std::string pattern = query_param(rc, "pattern").value_or("");
+        const Json out = [&] {
+            rt::Await a;  // a search may take seconds; other requests go on
+            return fs_grep(cwd, pattern, o);
+        }();
         return write_json(is_fs_error(out) ? 400 : 200, out);
     }
 
@@ -722,7 +742,13 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
             return write_json(200, Json::object({{"ok", true},
                                                  {"relayed", static_cast<double>(relay->files.size())},
                                                  {"message", reply}}));
-        } catch (const std::exception& e) {
+        } catch (const ConcordiaError& e) {
+            // Only a refusal proves that nothing was posted. Otherwise a second post could repeat the first.
+            if (e.kind != ConcordiaError::Kind::rejected)
+                return write_json(502, Json::object({{"ok", false},
+                                                     {"error", e.kind == ConcordiaError::Kind::unavailable
+                                                                   ? "concordia_unavailable"
+                                                                   : "concordia_outcome_unknown"}}));
             const std::string reason = describe_send_file_relay_failure(e.what());
             try {
                 ConcordiaChatPayload p = base;
@@ -750,7 +776,8 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
 
     if (method == "POST" && url == "/v1/internal/force-exit") {
         auto body = read_json(rc);
-        const Json* imm = body.ok ? field(body.value, "immediate") : nullptr;
+        if (!body.ok) return error(400, body.error);
+        const Json* imm = field(body.value, "immediate");
         const bool immediate = imm && *imm == Json(true);
         if (c.request_graceful_exit) {
             c.request_graceful_exit(immediate);
@@ -852,6 +879,8 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
         rt::JsScope js;
         try {
             return self->handle(rc);
+        } catch (const ConcordiaError& e) {
+            return relay_error(e);
         } catch (const std::exception& e) {
             return error(500, e.what());
         } catch (...) {

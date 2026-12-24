@@ -63,8 +63,6 @@ status: draft
 |---|---|
 | 二度目の削除 | 404 `{"ok":false}` |
 
-現物との差 (2026-12-25、19856b0): 名前の `%` の書き方が壊れていると 400 でなく 500 になる。
-
 ## workspace.file.read
 
 | 項目 | 内容 |
@@ -75,7 +73,7 @@ status: draft
 | `waitMs` | 1000 |
 | 範囲 | セッションの作業フォルダの下だけ。リンクをたどった先が外なら断る |
 
-`path` (必須) は作業フォルダからの相対か、その下の絶対パス。応答は `path`、`content`、`truncated`。
+`path` (必須) は作業フォルダからの相対。絶対パスは断る。応答は `path`、`content`、`truncated`。
 256 KiB で切り、切ったら `truncated:true`。外のパスや無いファイルは 400。
 
 | 入力・状況 | 期待結果 |
@@ -115,13 +113,12 @@ status: draft
 | `path` | 文字列 | 任意 | 始めるフォルダ |
 | `flags` | 文字列 | 任意 | `i`、`m`、`s`、`u` の組 |
 
-応答は `hits` (`file`、`line`、`text`。文は 400 文字まで)、`files_scanned`、`truncated`。100 件、5000 ファイルで打ち切る。1 MB を超えるファイルは飛ばす。
+応答は `hits` (`file`、`line`、`text`。文は 400 文字まで)、`files_scanned`、`truncated`。100 件、5000 ファイル、4 秒で打ち切る。
+1 MB を超えるファイルは飛ばす。1 行は先頭の 4000 バイトだけを調べ、それより長い行があれば `truncated:true` にする。
 `pattern` か `flags` が合わなければ 400。
-
-現物との差 (2026-12-25、19856b0): 時間の上限が無い。後戻りの多い `pattern` では、応答まで処理の枠を占める。
 
 | 入力・状況 | 期待結果 |
 |---|---|
 | 100 件を超えて当たる | 100 件と `truncated:true` |
 | 閉じていない括弧 | 400 |
-| 5 秒で終わらない `pattern` | そこまでの `hits` と `truncated:true` |
+| 4 秒で終わらない `pattern` | そこまでの `hits` と `truncated:true` |

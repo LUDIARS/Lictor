@@ -27,7 +27,24 @@ constexpr int kReviewTimeoutMs = 120'000;
 constexpr int kDefaultPort = 11111;
 
 std::string enc(const std::string& s) { return str::encode_uri_component(s); }
+
+// Sent, but no usable answer. A read changes nothing, so it may be asked again.
+ConcordiaError::Kind lost_answer(const std::string& method) {
+    return method == "GET" ? ConcordiaError::Kind::unavailable : ConcordiaError::Kind::outcome_unknown;
+}
 }  // namespace
+
+ConcordiaError concordia_response_error(const std::string& method, const std::string& path, int status,
+                                        const std::string& body) {
+    const std::string message = "Concordia " + method + " " + path + ": HTTP " + std::to_string(status) + " " +
+                                str::slice_units(body, 200);
+    if (status < 400 || status >= 500) return {lost_answer(method), message};
+    std::string word;
+    if (const auto parsed = js::parse(body); parsed && parsed->is_object()) {
+        if (const Json* e = parsed->find("error"); e && e->is_string()) word = str::slice_units(e->as_string(), 200);
+    }
+    return {ConcordiaError::Kind::rejected, message, status, std::move(word)};
+}
 
 ConcordiaConfig load_concordia_config(const proc::Env& env) {
     auto get = [&](const char* k) -> std::optional<std::string> {
@@ -60,16 +77,20 @@ Json ConcordiaClient::fetch_json(const std::string& method, const std::string& p
     req.method = method;
     if (body) req.body = js::stringify(*body);
     req.timeout_ms = timeout_ms;
-    const http::Response res = http::request(url, req);
+    http::Response res;
+    try {
+        res = http::request(url, req);
+    } catch (const http::NetworkError& e) {
+        throw ConcordiaError(e.maybe_sent ? lost_answer(method) : ConcordiaError::Kind::unavailable, e.what());
+    }
     const std::string& text = res.body;
     if (!res.ok()) {
         if (diagnose_missing_report && is_missing_report_response(res.status, text)) throw ReportNotFoundError();
-        throw ConcordiaError("Concordia " + method + " " + path + ": HTTP " + std::to_string(res.status) + " " +
-                             str::slice_units(text, 200));
+        throw concordia_response_error(method, path, res.status, text);
     }
     if (text.empty()) return Json::object();
     auto parsed = js::parse(text);
-    if (!parsed) throw ConcordiaError("Concordia " + method + " " + path + ": non-JSON response");
+    if (!parsed) throw ConcordiaError(lost_answer(method), "Concordia " + method + " " + path + ": non-JSON response");
     return *parsed;
 }
 

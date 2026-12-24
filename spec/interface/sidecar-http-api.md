@@ -40,7 +40,7 @@ sidecar のどの口にも効く決まりをまとめる。口の一覧は [API 
 | ヘッダー | 16 KiB | 431 |
 | 要求を読み終えるまで | 30 秒 | 切断 |
 | 同時に処理する要求 | 12 | 空くまで待つ。待ちが 1024 を超えたら 503 |
-| そのうち、ほかのサービスや子プロセスを待つ要求 (`relay.*`、`work.*`、`session.task.write`、`hook.question.post`、`hook.file.send`) | 8 | 503 `relay_busy`。何も送っていない |
+| そのうち、ほかのサービスや子プロセスを待つ要求 (`relay.*`、`work.*`、`session.task.write`、`hook.question.post`、`hook.file.send`) と、時間のかかる `workspace.file.search` | 8 | 503 `relay_busy`。何も送っていない |
 
 - 本文は JSON。空の本文は `{}` と読む。JSON でなければ 400 `invalid JSON`。
 - どの口も、`waitMs` を超えて処理の枠を占めない。ほかのサービスを待つ仕事はチェーンにし、`pending` で答えて枠を返す。
@@ -78,8 +78,6 @@ sidecar のどの口にも効く決まりをまとめる。口の一覧は [API 
 
 2026-12-25、19856b0 をビルドし、偽の Concordia と偽の `claude` につないで確かめた分には「実測」と書く。
 
-- 中継先が 4xx を返しても、`relay.chat.send`・`relay.event.send`・`work.service.operate`・`work.review.submit` は 500 に変える。
-  呼び出し側は、要求の誤りと相手の故障を見分けられない。
 - 500 の `error` に、内部の例外の文がそのまま入る。
 
 ## セキュリティ不変条件

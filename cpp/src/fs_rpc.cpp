@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <regex>
 #include <set>
 #include <system_error>
@@ -26,6 +28,8 @@ constexpr std::size_t kMaxReadBytes = 256 * 1024;
 constexpr std::size_t kMaxListEntries = 1000;
 constexpr std::size_t kMaxGrepMatches = 100;
 constexpr std::size_t kMaxGrepFiles = 5000;
+// std::regex recurses once per matched character, so a long line (a minified file) overflows the stack.
+constexpr std::size_t kMaxGrepLineBytes = 4000;
 const std::set<std::string> kSkipDirs = {".git", "node_modules", "dist", "build", ".next", ".turbo", "target"};
 
 Json error_json(std::string message) { return Json::object({{"error", std::move(message)}}); }
@@ -179,6 +183,80 @@ int locale_compare(const std::string& a, const std::string& b) {
 
 std::string to_utf8_text(std::string_view bytes) { return encode_utf8(decode_utf8_lossy(bytes)); }
 
+struct DeadlineExceeded {};
+
+// Throws DeadlineExceeded once its time is up.
+class Deadline {
+public:
+    explicit Deadline(int ms) : end_(std::chrono::steady_clock::now() + std::chrono::milliseconds(ms)) {}
+    void check() const {
+        if (std::chrono::steady_clock::now() >= end_) throw DeadlineExceeded{};
+    }
+    // Looks at the clock on every 4096th call.
+    void tick() {
+        if ((++ticks_ & 0xfff) == 0) check();
+    }
+
+private:
+    std::chrono::steady_clock::time_point end_;
+    unsigned ticks_ = 0;
+};
+
+// Lets a deadline stop std::regex: it moves its iterators all the time while it backtracks.
+class TimedIterator {
+public:
+    using iterator_category = std::bidirectional_iterator_tag;
+    using value_type = char;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const char*;
+    using reference = const char&;
+
+    TimedIterator() = default;
+    TimedIterator(const char* at, Deadline& deadline) : at_(at), deadline_(&deadline) {}
+    reference operator*() const { return *at_; }
+    TimedIterator& operator++() {
+        deadline_->tick();
+        ++at_;
+        return *this;
+    }
+    TimedIterator operator++(int) {
+        TimedIterator before = *this;
+        ++*this;
+        return before;
+    }
+    TimedIterator& operator--() {
+        --at_;
+        return *this;
+    }
+    TimedIterator operator--(int) {
+        TimedIterator before = *this;
+        --*this;
+        return before;
+    }
+    bool operator==(const TimedIterator& other) const { return at_ == other.at_; }
+
+private:
+    const char* at_ = nullptr;
+    Deadline* deadline_ = nullptr;
+};
+
+bool line_matches(std::string_view line, const std::regex& re, Deadline& deadline) {
+    const TimedIterator begin(line.data(), deadline), end(line.data() + line.size(), deadline);
+    return std::regex_search(begin, end, re);
+}
+
+// True when `abs`, with its links followed, is still under `cwd`. A path that does not exist is judged
+// by the part that does.
+bool stays_inside(const std::string& cwd, const std::string& abs) {
+    std::error_code ec;
+    const fs::path base = fs::weakly_canonical(platform::to_fs_path(cwd), ec);
+    if (ec) return false;
+    const fs::path target = fs::weakly_canonical(platform::to_fs_path(abs), ec);
+    if (ec) return false;
+    const fs::path r = target.lexically_relative(base);
+    return !r.empty() && *r.begin() != "..";
+}
+
 std::string rel(const std::string& cwd, const std::string& to) {
     return np::relative(platform::current_dir(), cwd, to);
 }
@@ -193,6 +271,7 @@ std::expected<std::string, std::string> resolve_safe(const std::string& cwd, con
     const std::string abs = np::resolve(platform::current_dir(), {cwd, p});
     const std::string r = rel(cwd, abs);
     if (r.starts_with("..") || np::is_absolute(r)) return std::unexpected(std::string("path escapes cwd"));
+    if (!stays_inside(cwd, abs)) return std::unexpected(std::string("path escapes cwd"));
     return abs;
 }
 
@@ -271,54 +350,63 @@ Json fs_grep(const std::string& cwd, const std::string& pattern, const FsGrepOpt
     std::size_t files_scanned = 0;
     bool truncated = false;
     std::vector<std::string> stack{*start};
-    while (!stack.empty() && hit_count < kMaxGrepMatches && files_scanned < kMaxGrepFiles) {
-        const std::string dir = stack.back();
-        stack.pop_back();
-        auto dirents = read_dir(dir);
-        if (!dirents) continue;
-        for (const auto& d : *dirents) {
-            if (d.is_dir) {
-                if (kSkipDirs.contains(d.name)) continue;
-                stack.push_back(np::join({dir, d.name}));
-                continue;
-            }
-            if (!d.is_file) continue;
-            files_scanned++;
-            const std::string fp = np::join({dir, d.name});
-            const auto size = stat_size(fp);
-            if (!size) continue;
-            if (*size > 1'000'000) continue;  // skip > 1 MiB
-            auto buf = read_file(fp);
-            if (!buf) continue;
-            // Binary-ish: skip if NUL byte in first 1024 bytes
-            if (std::string_view(*buf).substr(0, 1024).find('\0') != std::string_view::npos) continue;
-            const std::string text = to_utf8_text(*buf);
-            std::vector<std::string> lines;
-            std::size_t pos = 0;
-            for (;;) {
-                const std::size_t nl = text.find('\n', pos);
-                if (nl == std::string::npos) {
-                    lines.push_back(text.substr(pos));
-                    break;
+    Deadline deadline(opts.deadline_ms);
+    try {
+        while (!stack.empty() && hit_count < kMaxGrepMatches && files_scanned < kMaxGrepFiles) {
+            const std::string dir = stack.back();
+            stack.pop_back();
+            auto dirents = read_dir(dir);
+            if (!dirents) continue;
+            for (const auto& d : *dirents) {
+                if (d.is_dir) {
+                    if (kSkipDirs.contains(d.name)) continue;
+                    stack.push_back(np::join({dir, d.name}));
+                    continue;
                 }
-                std::size_t end = nl;
-                if (end > pos && text[end - 1] == '\r') --end;
-                lines.push_back(text.substr(pos, end - pos));
-                pos = nl + 1;
-            }
-            for (std::size_t i = 0; i < lines.size(); ++i) {
-                if (std::regex_search(lines[i], re)) {
-                    hits.push_back(Json::object({{"file", rel(cwd, fp)},
-                                                 {"line", static_cast<double>(i + 1)},
-                                                 {"text", str::slice_units(lines[i], 400)}}));
-                    if (++hit_count >= kMaxGrepMatches) {
-                        truncated = true;
+                if (!d.is_file) continue;
+                deadline.check();
+                files_scanned++;
+                const std::string fp = np::join({dir, d.name});
+                const auto size = stat_size(fp);
+                if (!size) continue;
+                if (*size > 1'000'000) continue;  // skip > 1 MiB
+                auto buf = read_file(fp);
+                if (!buf) continue;
+                // Binary-ish: skip if NUL byte in first 1024 bytes
+                if (std::string_view(*buf).substr(0, 1024).find('\0') != std::string_view::npos) continue;
+                const std::string text = to_utf8_text(*buf);
+                std::vector<std::string> lines;
+                std::size_t pos = 0;
+                for (;;) {
+                    const std::size_t nl = text.find('\n', pos);
+                    if (nl == std::string::npos) {
+                        lines.push_back(text.substr(pos));
                         break;
                     }
+                    std::size_t end = nl;
+                    if (end > pos && text[end - 1] == '\r') --end;
+                    lines.push_back(text.substr(pos, end - pos));
+                    pos = nl + 1;
                 }
+                for (std::size_t i = 0; i < lines.size(); ++i) {
+                    if (lines[i].size() > kMaxGrepLineBytes) truncated = true;
+                    if (line_matches(std::string_view(lines[i]).substr(0, kMaxGrepLineBytes), re, deadline)) {
+                        hits.push_back(Json::object({{"file", rel(cwd, fp)},
+                                                     {"line", static_cast<double>(i + 1)},
+                                                     {"text", str::slice_units(lines[i], 400)}}));
+                        if (++hit_count >= kMaxGrepMatches) {
+                            truncated = true;
+                            break;
+                        }
+                    }
+                }
+                if (hit_count >= kMaxGrepMatches) break;
             }
-            if (hit_count >= kMaxGrepMatches) break;
         }
+    } catch (const DeadlineExceeded&) {
+        truncated = true;
+    } catch (const std::regex_error&) {
+        truncated = true;  // the pattern needs more memory or steps than the library allows
     }
     if (files_scanned >= kMaxGrepFiles) truncated = true;
     return Json::object(

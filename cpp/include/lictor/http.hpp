@@ -20,7 +20,10 @@ struct Response {
 // A network failure / timeout (fetch() rejecting).
 class NetworkError : public std::runtime_error {
 public:
-    using std::runtime_error::runtime_error;
+    explicit NetworkError(const std::string& what, bool maybe_sent = true)
+        : std::runtime_error(what), maybe_sent(maybe_sent) {}
+    // False only when no connection was made, so the other side cannot have acted on the request.
+    const bool maybe_sent;
 };
 
 struct Request {

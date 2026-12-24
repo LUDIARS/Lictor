@@ -1123,7 +1123,11 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
         S->transcript_tail = start_transcript_tail(std::move(to));
         const TranscriptTailHandle tail = *S->transcript_tail;
         ctx->get_claude_session_id = [tail] { return tail.get_session_uuid(); };
-        ctx->get_transcript = [tail](int limit, bool raw) { return tail.read_recent(limit, raw).to_json(); };
+        ctx->get_transcript = [tail](int limit, bool raw) {
+            TranscriptReadResult recent = tail.read_recent(limit, raw);
+            keep_newest(recent, kMaxTranscriptBytes);
+            return recent.to_json();
+        };
         ctx->repin_transcript = [tail] {
             const auto r = tail.force_rediscover();
             return RepinResult{r.ok, r.path};

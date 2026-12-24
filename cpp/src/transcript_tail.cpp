@@ -274,6 +274,7 @@ Json TranscriptReadResult::to_json() const {
     o.set("available", available);
     o.set("total_lines", total_lines);
     o.set("returned", returned);
+    o.set("truncated", truncated);
     if (frames) {
         Json arr = Json::array();
         for (const auto& f : *frames) arr.push_back(frame_to_json(f));
@@ -366,6 +367,23 @@ CodexBindDecision decide_codex_initial_bind(const std::vector<CodexBindCandidate
     d.action = CodexBindDecision::Action::Ambiguous;
     for (const auto* c : with_id) d.paths.push_back(c->path);
     return d;
+}
+
+void keep_newest(TranscriptReadResult& r, std::size_t max_bytes) {
+    const auto trim = [&](auto& entries, const auto& to_json) {
+        std::size_t bytes = 0;
+        auto first = entries.end();
+        while (first != entries.begin()) {
+            bytes += js::stringify(to_json(*std::prev(first))).size() + 1;
+            if (bytes > max_bytes) break;
+            --first;
+        }
+        r.truncated = r.truncated || first != entries.begin();
+        entries.erase(entries.begin(), first);
+        r.returned = static_cast<double>(entries.size());
+    };
+    if (r.frames) trim(*r.frames, frame_to_json);
+    if (r.lines) trim(*r.lines, [](const Json& line) -> const Json& { return line; });
 }
 
 TranscriptReadResult read_recent_from_file(const std::optional<std::string>& jsonl_path, double limit, bool raw) {
