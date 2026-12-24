@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 #pragma once
 // src/codex-app-server-session.ts — start a Codex App Server session, run a
 // delegation turn on it, close it.

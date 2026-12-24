@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-state-skill.ts
 #include <optional>

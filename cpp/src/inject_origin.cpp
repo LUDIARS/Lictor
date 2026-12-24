@@ -1,3 +1,4 @@
+// Domain: context-injection
 #include "lictor/inject_origin.hpp"
 
 #include <regex>

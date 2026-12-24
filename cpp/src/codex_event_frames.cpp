@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 // src/codex-event-frames.ts
 #include "lictor/codex_event_frames.hpp"
 

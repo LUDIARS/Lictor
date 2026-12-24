@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/agy-steps.ts — decode one row of agy's SQLite `steps` table.
 #include <cstdint>

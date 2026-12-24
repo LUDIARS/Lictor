@@ -1,3 +1,4 @@
+// Domain: local-agent
 #pragma once
 // src/local-agent/ollama.ts: OpenAI-compatible /v1/chat/completions client
 // (Ollama / vLLM / LM Studio).

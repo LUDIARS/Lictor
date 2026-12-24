@@ -19,6 +19,12 @@
     },
     {
       "pathPattern": "(^|/)tests/(?:provider-runtime-metadata|root-build-freshness|runtime-model-effort|session-[a-z0-9-]+|task-relay|vestigium-optional|workspace-trust-seed)\\.test\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)src/(?:lictor-command|live-state|pr-submit-outcome|pr-submit-proxy|report-append-error|session-identity-env|task-set-args|task-set-repo|working-target-relay)\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:active_repos|chat_input|claude_json|claude_session_launch|client|collaboration_transport|concordia|concordia_session|concordia_types|exit_deadline|graceful_exit|implementation_bind|lictor_command|live_state|main|meta|pr_submit|provider_runtime_metadata|repo_origin|report_append_error|runtime_model_effort|session_archive|session_channel|session_collaboration|session_dir|session_end_skill|session_event_relay|session_identity_env|session_shutdown|session_state_authority|session_state_skill|session_store|sidecar|spawn_context|submit_watchdog|task_relay|task_set_args|task_set_repo|version|vestigium|working_target_relay|workspace_trust_seed|wrap)\\.(?:cpp|hpp)$"
     }
   ],
   "cardTemplate": "Summarise the session-coordination domain: task declaration remains available independently of optional observability artifacts.",

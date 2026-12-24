@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/spawn_context.hpp"
 
 namespace lictor {

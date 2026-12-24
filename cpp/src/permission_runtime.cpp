@@ -1,3 +1,4 @@
+// Domain: permission-governance
 // src/permission-runtime.ts
 #include "lictor/permission_runtime.hpp"
 

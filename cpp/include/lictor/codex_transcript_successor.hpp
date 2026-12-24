@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 #pragma once
 // src/codex-transcript-successor.ts
 #include <optional>

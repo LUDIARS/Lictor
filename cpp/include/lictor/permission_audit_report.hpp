@@ -1,3 +1,4 @@
+// Domain: permission-governance
 #pragma once
 // src/permission-audit-report.ts
 #include <string>

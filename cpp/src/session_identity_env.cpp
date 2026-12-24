@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/session_identity_env.hpp"
 
 #include "lictor/contracts/contract_runtime.hpp"

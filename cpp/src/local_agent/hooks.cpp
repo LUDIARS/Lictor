@@ -1,3 +1,4 @@
+// Domain: local-agent
 // src/local-agent/hooks.ts
 #include "lictor/local_agent/hooks.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/process-tree.ts
 #include <functional>

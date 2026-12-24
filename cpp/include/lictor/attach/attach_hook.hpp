@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/attach-hook.ts: `lictor cli attach-hook` (SessionStart). Starts a
 // headless `lictor attach` for Remote Control sessions. Always exits 0.

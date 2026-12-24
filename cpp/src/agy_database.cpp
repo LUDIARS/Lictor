@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/agy-database.ts
 #include "lictor/agy_database.hpp"
 

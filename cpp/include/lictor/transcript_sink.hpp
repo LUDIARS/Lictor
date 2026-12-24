@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/transcript-sink.ts — ordered, acknowledged transcript-frame delivery to
 // Concordia (POST /v1/sessions/:id/transcript-frame).

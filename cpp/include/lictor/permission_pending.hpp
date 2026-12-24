@@ -1,3 +1,4 @@
+// Domain: permission-governance
 #pragma once
 // src/permission-pending.ts
 #include <cstdint>

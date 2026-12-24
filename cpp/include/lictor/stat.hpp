@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/stat.ts
 #include <optional>

@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/working_target_relay.hpp"
 
 #include "lictor/node_path.hpp"

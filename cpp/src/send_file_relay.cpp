@@ -1,3 +1,4 @@
+// Domain: session-artifact-relay
 // src/send-file-relay.ts
 #include "lictor/send_file_relay.hpp"
 

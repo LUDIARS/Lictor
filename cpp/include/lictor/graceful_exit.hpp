@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/graceful-exit.ts — defer killing the wrapped AI process until it goes quiet.
 #include <cstdint>

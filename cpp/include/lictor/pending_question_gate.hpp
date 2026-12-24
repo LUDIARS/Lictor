@@ -1,3 +1,4 @@
+// Domain: ask-marker-relay
 #pragma once
 // src/pending-question-gate.ts — hold pty injects while a question is open.
 #include <functional>

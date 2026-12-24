@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/attach-policy.ts: whether to start a bridge attach (pure).
 // Env is process.env as a map (proc::Env).

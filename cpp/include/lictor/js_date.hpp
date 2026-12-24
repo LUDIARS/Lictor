@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // Date.parse / new Date(s).getTime() for the ECMAScript date-time string format
 // (YYYY[-MM[-DD]][THH:mm[:ss[.sss]]][Z|±HH:mm], ±YYYYYY years). Date-only forms

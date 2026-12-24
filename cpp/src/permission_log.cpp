@@ -1,3 +1,4 @@
+// Domain: permission-governance
 // src/permission-log.ts
 #include "lictor/permission_log.hpp"
 

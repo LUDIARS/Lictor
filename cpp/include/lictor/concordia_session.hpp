@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/concordia-session.ts: register / unregister with Concordia and fetch the Discord channels.
 #include <memory>

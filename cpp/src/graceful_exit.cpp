@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/graceful-exit.ts
 #include "lictor/graceful_exit.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // The host terminal (Lictor's own stdout) and the pty master are written from
 // several threads in C++ (pty pump, stdin pump, sidecar workers). Node wrote

@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 // src/attach/attach-runtime.ts
 #include "lictor/attach/attach_runtime.hpp"
 

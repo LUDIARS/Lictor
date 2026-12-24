@@ -1,3 +1,4 @@
+// Domain: permission-governance
 // src/permission-audit.ts
 #include "lictor/permission_audit.hpp"
 

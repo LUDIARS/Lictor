@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/osc.ts: OSC 0 title on Lictor's own stdout (the terminal). Every write to
 // the host terminal goes through stdout_terminal() so an OSC sequence is never

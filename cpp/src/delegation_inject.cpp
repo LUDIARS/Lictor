@@ -1,3 +1,4 @@
+// Domain: context-injection
 // src/delegation-inject.ts
 #include "lictor/delegation_inject.hpp"
 

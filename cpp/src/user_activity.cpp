@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #include "lictor/user_activity.hpp"
 
 #include <limits>

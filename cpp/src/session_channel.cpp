@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/session_channel.hpp"
 
 namespace lictor {

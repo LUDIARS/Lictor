@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 // src/provider.ts
 #include "lictor/provider.hpp"
 

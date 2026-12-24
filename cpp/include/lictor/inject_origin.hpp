@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/inject-origin.ts: classify an inject's Concordia `source`.
 #include <optional>

@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // node:path semantics, so file names come out exactly as the TS side builds
 // them. The functions directly in node_path are path.posix; node_path::win32

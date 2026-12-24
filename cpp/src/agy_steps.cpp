@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/agy-steps.ts
 #include "lictor/agy_steps.hpp"
 

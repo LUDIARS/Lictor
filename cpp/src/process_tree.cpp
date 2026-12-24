@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/process-tree.ts
 #include "lictor/process_tree.hpp"
 

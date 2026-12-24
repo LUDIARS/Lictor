@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/conflict-watcher.ts
 #include <optional>

@@ -9,6 +9,9 @@
     },
     {
       "pathPattern": "(^|/)tests/send-file-[a-z0-9-]+\\.test\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:send_file_relay)\\.(?:cpp|hpp)$"
     }
   ],
   "cardTemplate": "Summarise the session-artifact-relay domain: a file handed to the harness must also reach the remote viewer, or say why it could not.",

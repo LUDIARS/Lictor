@@ -1,3 +1,4 @@
+// Domain: structor-worktree
 #pragma once
 // src/structor/worktree-request.ts (+ worktree-cli-args.ts)
 #include <optional>

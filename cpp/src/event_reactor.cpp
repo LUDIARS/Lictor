@@ -1,3 +1,4 @@
+// Domain: context-injection
 #include "lictor/event_reactor.hpp"
 
 #include <cmath>

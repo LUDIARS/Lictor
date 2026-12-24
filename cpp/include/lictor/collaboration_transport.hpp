@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/collaboration-transport.ts: Cc is the authority for delegation
 // relationships and message delivery. AbortSignal becomes AbortFlag: a fetch

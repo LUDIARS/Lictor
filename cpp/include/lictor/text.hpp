@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // Sanitizers ported from the TypeScript trust boundaries:
 //   src/osc.ts        sanitizeTitle

@@ -1,3 +1,4 @@
+// Domain: ask-marker-relay
 #pragma once
 // src/answer-code.ts — leading option codes ([A], [A][C], [A, C]) in text answers.
 #include <optional>

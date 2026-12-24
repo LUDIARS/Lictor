@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/attach-port.ts: this session's sidecar port (LICTOR_PORT, else
 // the bridge attach registration file).

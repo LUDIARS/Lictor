@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // Internal glue between cpp/src/pty.cpp (shared) and the per-OS pty_posix.cpp
 // / pty_win.cpp. Not part of the public API.

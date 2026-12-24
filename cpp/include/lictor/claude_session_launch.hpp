@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/claude-session-launch.ts
 #include <functional>

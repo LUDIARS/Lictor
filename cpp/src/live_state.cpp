@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/live_state.hpp"
 
 #include <cstdio>

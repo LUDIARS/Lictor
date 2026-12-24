@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/task-set-repo.ts — `lictor cli task set --repo` checkout check (CLI side).
 #include <functional>

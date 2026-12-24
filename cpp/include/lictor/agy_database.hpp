@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/agy-database.ts — read agy step rows (node:sqlite -> SQLite C API).
 #include <cstdint>

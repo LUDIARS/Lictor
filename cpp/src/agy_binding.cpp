@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/agy-binding.ts
 #include "lictor/agy_binding.hpp"
 

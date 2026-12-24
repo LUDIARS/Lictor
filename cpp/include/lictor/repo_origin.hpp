@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/repo-origin.ts
 #include <functional>

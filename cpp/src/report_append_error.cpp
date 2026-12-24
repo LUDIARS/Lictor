@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/report_append_error.hpp"
 
 #include "lictor/jsutil.hpp"

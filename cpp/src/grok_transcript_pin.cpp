@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/grok-transcript-pin.ts
 #include "lictor/grok_transcript_pin.hpp"
 

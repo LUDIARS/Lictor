@@ -1,3 +1,4 @@
+// Domain: local-agent
 #pragma once
 // src/local-agent/compaction.ts: conversation size estimate + compaction.
 #include <functional>

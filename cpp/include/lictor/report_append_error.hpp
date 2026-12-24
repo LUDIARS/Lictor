@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/report-append-error.ts
 #include <stdexcept>

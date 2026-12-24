@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/attach-runtime.ts: model / effort reported to Concordia on attach.
 #include <functional>

@@ -1,3 +1,4 @@
+// Domain: permission-governance
 #include "lictor/hooks.hpp"
 
 #include <cmath>

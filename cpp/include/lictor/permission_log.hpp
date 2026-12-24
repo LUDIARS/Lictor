@@ -1,3 +1,4 @@
+// Domain: permission-governance
 #pragma once
 // src/permission-log.ts
 #include <optional>

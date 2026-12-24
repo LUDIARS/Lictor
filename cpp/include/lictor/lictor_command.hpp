@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/lictor-command.ts: the command prefix hooks use to call Lictor itself.
 //

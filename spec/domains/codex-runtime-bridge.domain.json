@@ -15,6 +15,12 @@
     },
     {
       "pathPattern": "(^|/)src/codex-resume-binding\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)src/(?:codex-config-file|codex-launch-policy|codex-transcript-successor)\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:codex_app_server_client|codex_app_server_session|codex_config_file|codex_event_frames|codex_launch_policy|codex_resume_binding|codex_session_bootstrap|codex_transcript_successor|provider)\\.(?:cpp|hpp)$"
     }
   ],
   "specRefs": [

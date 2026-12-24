@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/working-target-relay.ts
 #include <optional>

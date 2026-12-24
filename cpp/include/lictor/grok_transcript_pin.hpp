@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/grok-transcript-pin.ts
 #include <functional>

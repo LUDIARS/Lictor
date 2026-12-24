@@ -1,3 +1,4 @@
+// Domain: context-injection
 // src/startup-inject-gate.ts
 #include "lictor/startup_inject_gate.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/grok-turn-frames.ts
 #include "lictor/grok_turn_frames.hpp"
 

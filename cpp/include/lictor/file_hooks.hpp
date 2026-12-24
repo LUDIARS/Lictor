@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // Hooks that work on files instead of the sidecar:
 //   src/session-id-hook.ts      SessionStart: write claude-session / claude-transcript state

@@ -1,3 +1,4 @@
+// Domain: test-support
 // Parity + sidecar tests for the C++ prototype. No framework: ctest runs this
 // binary and a non-zero exit fails the build.
 #include <algorithm>

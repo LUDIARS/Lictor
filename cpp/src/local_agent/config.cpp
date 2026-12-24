@@ -1,3 +1,4 @@
+// Domain: local-agent
 // src/local-agent/config.ts
 #include "lictor/local_agent/config.hpp"
 

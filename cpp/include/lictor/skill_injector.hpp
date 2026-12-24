@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/skill-injector.ts: SKILL.md files in the per-session dir Claude scans.
 #include <optional>

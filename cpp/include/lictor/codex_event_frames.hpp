@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 #pragma once
 // src/codex-event-frames.ts — App Server completion events -> allowlisted transcript frames.
 #include <optional>

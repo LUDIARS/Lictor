@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/chat-input.ts: `lictor cli chat <channel> <text...> | --text-file <path>`.
 #include <optional>

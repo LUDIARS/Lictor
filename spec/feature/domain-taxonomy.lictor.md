@@ -94,3 +94,18 @@ between "the harness received the file" and "the remote viewer can see it".
 
 The relay contract is specified in [`send-user-file-relay.md`](./send-user-file-relay.md)
 (`SPEC-SENDFILE-RELAY-001` .. `003`).
+
+## C++ 版 (`cpp/`) の割り当て
+
+C++ のファイルは、 移植元の TS ファイルと同じドメインに入れる (`src/foo-bar.ts` → `cpp/include/lictor/foo_bar.hpp` と
+`cpp/src/foo_bar.cpp`)。 正本は `spec/domains/*.domain.json` の `membership` で、 各ファイルの 1 行目の
+`// Domain: <name>` はその写し (AIFormat §C8.7)。 1 ファイルは 1 つのドメインだけに属する。
+
+- **bridge-attach**: Remote Control セッションへの後付け (`src/attach/`、 `cpp/src/attach/`)。
+- **structor-worktree**: worktree 操作を Structor に任せる経路 (`src/structor/`、 `cpp/src/structor/`)。
+- **native-runtime**: TS に対応するファイルがない、 C++ 版だけの土台 (js lock、 path、 JSON、 子プロセス、 HTTP、 pty など)。
+
+複数の TS ファイルをまとめた C++ のファイルは、 主な責務の側に入れている。
+
+- `cpp/src/hooks.cpp` は permission-governance。 質問の hook (ask-marker-relay) と、 ファイル送信の hook (session-artifact-relay) も含む。
+- `cpp/src/file_hooks.cpp` は bridge-attach。 SessionStart の hook (session-coordination) も含む。

@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #include "lictor/osc.hpp"
 
 #include "lictor/text.hpp"

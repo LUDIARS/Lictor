@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/startup-inject-gate.ts — hold injects until the wrapped TUI is ready.
 #include <cstdint>

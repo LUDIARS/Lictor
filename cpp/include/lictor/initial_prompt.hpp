@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/initial-prompt.ts: pass the first request as a launch argument.
 #include <cstddef>

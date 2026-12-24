@@ -1,3 +1,4 @@
+// Domain: local-agent
 #pragma once
 // src/local-agent/config.ts: local LLM agent settings from the environment.
 #include <functional>

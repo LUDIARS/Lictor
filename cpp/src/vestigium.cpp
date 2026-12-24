@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/vestigium.ts
 #include "lictor/vestigium.hpp"
 

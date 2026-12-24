@@ -1,3 +1,4 @@
+// Domain: context-injection
 // src/memory-loader.ts
 #include "lictor/memory_loader.hpp"
 

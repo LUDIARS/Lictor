@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/agy-wire.ts
 #include "lictor/agy_wire.hpp"
 

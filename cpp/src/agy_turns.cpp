@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/agy-turns.ts
 #include "lictor/agy_turns.hpp"
 

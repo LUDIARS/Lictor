@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // Augur contract-wrap runtime (src/contracts/contract-runtime.ts). The wrapped
 // function's result and exceptions pass through untouched; only the verdict is

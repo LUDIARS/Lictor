@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 #pragma once
 // src/codex-app-server-client.ts — JSONL JSON-RPC client for one local
 // `codex app-server` process (stdio).

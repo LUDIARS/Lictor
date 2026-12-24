@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-collaboration.ts: owns the local relationship view, not
 // delegation execution or task completion. Create with std::make_shared (the

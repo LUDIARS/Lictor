@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/agy-pty.ts — private agy CLI log + OSC 7501 terminal status.
 #include <cstdint>

@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/live-state.ts: periodic session state reflection (stat / active repo / branch / pending tasks / conflicts / title).
 #include <string>

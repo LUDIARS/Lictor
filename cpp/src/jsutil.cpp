@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #include "lictor/jsutil.hpp"
 
 #include <cmath>

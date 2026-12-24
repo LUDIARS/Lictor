@@ -1,0 +1,17 @@
+{
+  "name": "structor-worktree",
+  "description": "worktree の作成・片付け・ブランチ削除を Structor に任せる経路。 sidecar の /v1/worktree と lictor cli wt の要求を検査し、 Structor を起動して結果を返す。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    {
+      "pathPattern": "(^|/)src/structor/[^/]+\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/structor/[^/]+$"
+    }
+  ],
+  "specRefs": [
+    "SPEC-LI-STRUCTOR-WORKTREE"
+  ]
+}

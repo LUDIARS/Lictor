@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/active-repos.ts
 #include <functional>

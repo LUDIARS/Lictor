@@ -1,3 +1,4 @@
+// Domain: native-runtime
 // node-pty's WindowsTerminal (ConPTY) and the Windows process.stdin/stdout tty
 // bits wrap.ts uses. See lictor/pty.hpp.
 #include "lictor/pty.hpp"

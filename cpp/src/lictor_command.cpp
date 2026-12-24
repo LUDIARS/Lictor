@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/lictor-command.ts
 //
 // Port deviation: the C++ Lictor is one executable, so the hook prefix is the

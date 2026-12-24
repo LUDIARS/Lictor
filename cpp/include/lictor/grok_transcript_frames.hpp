@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/grok-transcript-frames.ts — one Grok session/update -> frames.
 #include <vector>

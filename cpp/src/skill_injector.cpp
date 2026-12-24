@@ -1,3 +1,4 @@
+// Domain: context-injection
 // src/skill-injector.ts
 #include "lictor/skill_injector.hpp"
 

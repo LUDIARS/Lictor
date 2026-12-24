@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-archive.ts — session-end snapshot of transcript/state/meta.
 #include <cstdint>

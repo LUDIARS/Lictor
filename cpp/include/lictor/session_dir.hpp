@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-dir.ts: where the per-session folder lives (<workspace>/.lictor/sessions).
 #include <array>

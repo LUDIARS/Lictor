@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/inject-report.ts: report dropped injects to Concordia's session_events.
 #include <functional>

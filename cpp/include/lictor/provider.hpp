@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 #pragma once
 // src/provider.ts: provider abstraction (what binary to spawn, what features it
 // supports). Function-valued fields of the TS ProviderConfig are std::function

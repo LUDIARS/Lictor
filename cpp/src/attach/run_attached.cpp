@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #include "lictor/attach/run_attached.hpp"
 
 #include <cstdio>

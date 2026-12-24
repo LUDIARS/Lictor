@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/workspace-trust-seed.ts
 #include "lictor/workspace_trust_seed.hpp"
 

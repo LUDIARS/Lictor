@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/workspace-trust-seed.ts
 #include <functional>

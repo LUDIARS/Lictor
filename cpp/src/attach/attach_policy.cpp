@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 // src/attach/attach-policy.ts
 #include "lictor/attach/attach_policy.hpp"
 

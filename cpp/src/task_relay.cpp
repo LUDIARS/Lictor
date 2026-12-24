@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/task_relay.hpp"
 
 #include "lictor/concordia_types.hpp"

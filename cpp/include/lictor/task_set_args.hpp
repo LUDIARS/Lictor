@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/task-set-args.ts
 #include <optional>
