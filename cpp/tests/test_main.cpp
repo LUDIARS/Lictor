@@ -18,6 +18,7 @@
 #include "lictor/sidecar.hpp"
 #include "lictor/terminal.hpp"
 #include "lictor/text.hpp"
+#include "lictor/version.hpp"
 #include "portus/event_loop.hpp"
 #include "portus/json.hpp"
 #include "portus/net.hpp"
@@ -239,6 +240,10 @@ void sidecar_routes() {
 
     const auto health = portus::fetch(base + "/v1/health");
     check(health.status == 200 && portus::Json::parse(health.body).at("ok").as_bool(), "health ok");
+    const auto api_health = portus::fetch(base + "/api/health");
+    check(api_health.status == 200 && api_health.body == R"({"ok":true,"service":"lictor","version":")" +
+                                                             std::string(lictor::kLictorVersion) + "\"}",
+          "api health has the shared shape: " + api_health.body);
 
     check(lictor::osc::sanitize_title("evil\x1b]0;x\x07 title") == "evil]0;x title", "title is sanitized before OSC");
 

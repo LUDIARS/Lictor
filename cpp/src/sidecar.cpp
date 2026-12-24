@@ -236,6 +236,10 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         return handle_collaboration(rc, url, method);
 
     if (method == "GET" && url == "/v1/health") return write_json(200, Json::object({{"ok", true}}));
+    // AIFormat RULE_SRE §2. EXCUBITOR_SERVICE_VERSION is not read: Lictor runs as a child of Concordia and
+    // others, so an inherited value would be the parent service's version.
+    if (method == "GET" && url == "/api/health")
+        return write_json(200, Json::object({{"ok", true}, {"service", kLictorName}, {"version", kLictorVersion}}));
     if (method == "GET" && url == "/v1/version")
         return write_json(200, Json::object({{"name", kLictorName}, {"version", kLictorVersion}}));
     if (method == "GET" && url == "/v1/meta") return write_json(200, c.meta.to_json());

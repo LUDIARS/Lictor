@@ -10,6 +10,7 @@
 | Method | Path | Body / Query | 動作 |
 |---|---|---|---|
 | GET | `/v1/health` | — | `{"ok":true}` |
+| GET | `/api/health` | — | `{"ok":true,"service":"lictor","version":"<semver>"}`（AIFormat RULE_SRE §2 の共通の形。版は Lictor 自身のもので、親から受け継いだ `EXCUBITOR_SERVICE_VERSION` は使わない） |
 | GET | `/v1/version` | — | `{"name":"lictor","version":"<semver>"}` |
 | GET | `/v1/meta` | — | セッション meta + persona JSON |
 | GET | `/v1/concordia/session` | — | `{session_id, persona, role_label, concordia_enabled, discord}`（`discord` = 保持中の Discord channel ids） |
