@@ -3,9 +3,34 @@
 cmake_minimum_required(VERSION 3.24)
 project(lictor_cpp VERSION 0.0.1 LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+# Warnings stop the build on this repository's own targets (all of them are in
+# the compliant list below). Not on MSVC: the Portus headers still warn at /W4.
+if(MSVC)
+    set(LICTOR_WERROR_DEFAULT OFF)
+else()
+    set(LICTOR_WERROR_DEFAULT ON)
+endif()
+option(LUDIARS_CXX_WARNINGS_AS_ERRORS "Treat warnings as errors" ${LICTOR_WERROR_DEFAULT})
+# The baseline checks that clang-tidy and Anatomia can read the compile commands.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# The C++ standard, /utf-8, warnings and hardening (AIFormat RULE_CODE_CPP §C4).
+# Before every target and add_subdirectory.
+include(cmake/LudiarsCxxBaseline.cmake)
+
+# src/fs_rpc.cpp uses std::expected; clang 18 with libstdc++ 13 has none.
+include(CheckCXXSourceCompiles)
+# The variable is for this check only: targets get the standard from the baseline.
+set(CMAKE_CXX_STANDARD ${LUDIARS_CXX_STANDARD})
+check_cxx_source_compiles("
+#include <version>
+#ifndef __cpp_lib_expected
+#error
+#endif
+int main() { return 0; }" LICTOR_HAS_STD_EXPECTED)
+unset(CMAKE_CXX_STANDARD)
+if(NOT LICTOR_HAS_STD_EXPECTED)
+    message(FATAL_ERROR "std::expected is missing: use GCC 13+, clang 19+ (or libc++) or MSVC 2022+")
+endif()
 
 # Windows: link the C++ runtime statically (/MT) so lictor-cpp.exe runs as a
 # single file without the VC++ redistributable. Set before Portus is added so
@@ -28,21 +53,6 @@ if(NOT TARGET portus::portus)
     set(PORTUS_BUILD_TESTS OFF)
     set(PORTUS_BUILD_EXAMPLES OFF)
     add_subdirectory("${PORTUS_SOURCE_DIR}" portus EXCLUDE_FROM_ALL)
-endif()
-
-if(MSVC)
-    # /utf-8: the sources hold Japanese string literals.
-    set(LICTOR_WARNINGS /W4 /utf-8 /permissive- /EHsc /Zc:__cplusplus)
-    option(LICTOR_WERROR "Treat warnings as errors" OFF)
-    if(LICTOR_WERROR)
-        list(APPEND LICTOR_WARNINGS /WX)
-    endif()
-else()
-    set(LICTOR_WARNINGS -Wall -Wextra)
-    option(LICTOR_WERROR "Treat warnings as errors" ON)
-    if(LICTOR_WERROR)
-        list(APPEND LICTOR_WARNINGS -Werror)
-    endif()
 endif()
 
 # The version comes from package.json (src/version.ts reads it at run time).
@@ -217,14 +227,12 @@ endif()
 # Used by src/version.cpp only.
 target_compile_definitions(lictor_core PRIVATE LICTOR_VERSION_STRING="${LICTOR_VERSION_FROM_PACKAGE}")
 target_include_directories(lictor_core PUBLIC include)
-target_link_libraries(lictor_core PUBLIC portus::portus)
+target_link_libraries(lictor_core PUBLIC ludiars_cxx_usage portus::portus PRIVATE ludiars_cxx_warnings)
 if(WIN32)
-    target_compile_definitions(lictor_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(lictor_core PUBLIC shell32 userenv)
 else()
     target_link_libraries(lictor_core PUBLIC util)
 endif()
-target_compile_options(lictor_core PRIVATE ${LICTOR_WARNINGS})
 if(COMMAND lorica_harden_target)
     lorica_harden_target(lictor_core)
 endif()
@@ -235,15 +243,17 @@ include(cmake/deps/miniz.cmake)
 include(cmake/deps/sqlite.cmake)
 
 add_executable(lictor-cpp src/main.cpp)
-target_link_libraries(lictor-cpp PRIVATE lictor_core)
-target_compile_options(lictor-cpp PRIVATE ${LICTOR_WARNINGS})
+target_link_libraries(lictor-cpp PRIVATE lictor_core ludiars_cxx_usage ludiars_cxx_warnings)
 
 include(CTest)
 if(BUILD_TESTING)
     add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp)
-    target_link_libraries(lictor_tests PRIVATE lictor_core)
-    target_compile_options(lictor_tests PRIVATE ${LICTOR_WARNINGS})
+    target_link_libraries(lictor_tests PRIVATE lictor_core ludiars_cxx_usage ludiars_cxx_warnings)
+    ludiars_cxx_mark_warnings_compliant(lictor_tests)
     add_test(NAME lictor_tests
              COMMAND lictor_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/sanitizer-cases.json
                      ${CMAKE_CURRENT_SOURCE_DIR}/tests/node-cases.json)
 endif()
+
+ludiars_cxx_mark_warnings_compliant(lictor_core lictor-cpp)
+ludiars_cxx_check_targets(PREFIX lictor MODE FATAL_ERROR)
