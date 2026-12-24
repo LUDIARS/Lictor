@@ -34,6 +34,7 @@ Lictor は Concordia（loopback `127.0.0.1:11111`、`CONCORDIA_HOST`/`CONCORDIA_
   フィールド）にだけ保持し、ディスク・ログ・HTTP 応答・子プロセス env には出さない。以後の
   Concordia 向け HTTP 要求には `x-concordia-session-id` と `x-concordia-session-secret` の組を
   自動で添える。応答に `session_secret` が無い古い Concordia 相手でも従来どおり動作する。
+- 実装: [`../../src/session-secret.ts`](../../src/session-secret.ts)。
 - **漏洩防止**: HTTP エラー診断や stderr ログへ `session_secret` / `ownerStamp` の平文を出さない。
 
 ## 注意

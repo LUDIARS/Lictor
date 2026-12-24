@@ -12,5 +12,6 @@ review/
 # ローカル依存ライブラリ (git submodule update --init でセットアップ)
 /lib/
 
-# Anatomia のローカル状態 (ドメイン定義の正本は spec/domains/)
-.anatomia/
+# Anatomia のローカル状態 (ドメイン定義の正本は spec/domains/)。 層の宣言 (layers.json) だけは追跡する
+.anatomia/*
+!.anatomia/layers.json

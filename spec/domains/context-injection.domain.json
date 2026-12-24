@@ -15,6 +15,15 @@
     },
     {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:conflict_watcher|delegation_inject|event_reactor|fs_rpc|harness_hook|initial_prompt|initial_prompt_echo|inject_origin|inject_report|memory_loader|pending_stat_instructions|pending_tasks|skill_injector|startup_inject_gate)\\.(?:cpp|hpp)$"
+    },
+    {
+      "pathPattern": "(^|/)src/contracts/(?:pending-task-payload|startup-dialog)\\.contract\\.ts$"
     }
+  ],
+  "specRefs": [
+    "spec/feature/skill-injection.md",
+    "spec/feature/delegation-inject.md",
+    "SPEC-INITIAL-PROMPT-ARG",
+    "SPEC-SESSION-EVENT-HOLD"
   ]
 }

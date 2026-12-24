@@ -1,14 +1,23 @@
 {
   "name": "test-support",
-  "description": "自動テストと共有テスト土台。 各ドメインの振る舞いを検証する置き場で、 プロダクト責務そのものは持たない。",
+  "description": "複数のドメインにまたがる検証と、 開発用の補助。 sidecar の通し確認、 C++ 版の突き合わせテストと見本の生成、 依存部品を用意する script とそのテスト。 1 つのドメインだけを確かめるテストは、 そのドメインに置く。",
   "presetRules": [],
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)tests/(?:.*/)?[^/]+$"
+      "pathPattern": "(^|/)tests/(?:build-vendored-deps|node-pty-helper)\\.test\\.ts$"
     },
     {
-      "pathPattern": "(^|/)scripts/[^/]+$"
+      "pathPattern": "(^|/)scripts/(?:build-vendored-deps|ensure-node-pty-helper)\\.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)tests/(?:local-server|smoke-roundtrip|smoke-sidecar)\\.mjs$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/tests/[^/]+$"
     }
+  ],
+  "specRefs": [
+    "spec/test/test-design.md"
   ]
 }

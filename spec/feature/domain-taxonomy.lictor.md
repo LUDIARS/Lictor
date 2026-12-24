@@ -1,8 +1,8 @@
 # Domain taxonomy: lictor
 
-This curated taxonomy registers the Lictor paths changed by the task-declaration
-reliability fix for Anatomia domain detection. It defines responsibility boundaries;
-it does not move code or add architecture gates.
+This curated taxonomy describes the Anatomia domains of Lictor. It defines responsibility
+boundaries; the authoritative file lists are the `membership` entries in
+[`spec/domains/`](../domains/).
 
 ## session-coordination
 
@@ -94,6 +94,59 @@ between "the harness received the file" and "the remote viewer can see it".
 
 The relay contract is specified in [`send-user-file-relay.md`](./send-user-file-relay.md)
 (`SPEC-SENDFILE-RELAY-001` .. `003`).
+
+## codex-runtime-bridge
+
+Codex app-server との橋渡しと、 provider ごとの差。 起動の方針、 イベントの読み取り、 再開の結び付け
+(`src/codex-*.ts`) と、 どの CLI をどう起動しどの記録を読むか (`src/provider.ts`)。
+仕様は [`codex-first-turn-transcript-sequence.md`](./codex-first-turn-transcript-sequence.md) と
+[`explicit-codex-resume.md`](./explicit-codex-resume.md)。
+
+## context-injection
+
+セッションへ文脈を差し込む経路。 skill と memory の注入、 委託 prompt と最初の依頼文、 保留タスクの提示、
+起動画面が閉じるまでの保留 (`src/startup-inject-gate.ts`)、 差し込めなかったときの通知 (`src/inject-report.ts`)。
+仕様は [`skill-injection.md`](./skill-injection.md)、 [`delegation-inject.md`](./delegation-inject.md)、
+[`initial-prompt-launch-arg.md`](./initial-prompt-launch-arg.md)、 [`session-event-hold.md`](./session-event-hold.md)。
+
+## transcript-observation
+
+セッションの記録の読み取りと観測。 transcript の追尾と送信 (`src/transcript-*.ts`、 `src/agy-*.ts`、 `src/grok-*.ts`)、
+稼働状況とコストの集計、 端末タイトル (`src/osc.ts`、 `src/auto-title.ts`)。
+仕様は [`transcript-relay.md`](./transcript-relay.md)、 [`transcript-path-report.md`](./transcript-path-report.md)、
+[`terminal-title.md`](./terminal-title.md)。
+
+## local-agent
+
+ローカル LLM で動く軽量エージェント (`src/local-agent/`)。 仕様は [`local-llm-agent.md`](./local-llm-agent.md)。
+
+## test-support
+
+複数のドメインにまたがる検証と、 開発用の補助。 sidecar の通し確認、 C++ 版の突き合わせテスト (`cpp/tests/`)、
+依存部品を用意する script (`scripts/`)。 製品の機能は持たない。
+
+## 1 ファイル 1 ドメイン
+
+TS・C++・テスト・Augur の契約 (`src/contracts/`) のどれも、 1 ファイルは 1 つのドメインだけに属する。
+
+- テストは、 確かめる対象と同じドメインに置く。 1 つに決まらない通し確認だけを test-support に置く。
+- 契約の述語は、 契約を付ける関数のファイルと同じドメインに置く。
+- 複数のドメインを組み合わせるファイルは、 組み立てる側のドメインに置く (`src/wrap.ts` と `src/sidecar.ts` は
+  session-coordination、 `src/transcript-tail.ts` は transcript-observation)。
+
+## 層
+
+層の宣言は [`.anatomia/layers.json`](../../.anatomia/layers.json)。 依存は内向きだけを許す。
+
+| 層 (内から外) | 中身 |
+|---|---|
+| infrastructure | C++ 版の土台 (`native-runtime`) と契約ランタイム |
+| domain-logic | 各ドメインの処理 |
+| application | 起動口と組み立て (`cli` / `main`、 `client`、 `sidecar`、 `wrap`、 `run_attached`、 hook の入口) |
+| shared | テストと開発用の script (どの層にも触れてよい) |
+
+`anatomia domain-review --by-layer` が挙げる違反には、 同じ名前の関数 (`get`、 `ok`、 `resolve` など) を取り違えた
+呼び出しが多く混じる。 C++ の実際の依存は `#include` で確かめる。
 
 ## C++ 版 (`cpp/`) の割り当て
 
