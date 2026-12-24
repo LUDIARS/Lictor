@@ -7,6 +7,7 @@
     { "pathPattern": "(^|/)src/(session-collaboration|collaboration-transport)\\.ts$" },
     { "pathPattern": "(^|/)tests/(session-collaboration|collaboration-transport|collaboration-sidecar)\\.test\\.ts$" },
     { "pathPattern": "(^|/)src/implementation-bind\\.ts$" },
+    { "pathPattern": "(^|/)cpp/tests/test_session_secret\\.(?:cpp|hpp)$" },
     { "pathPattern": "(^|/)tests/implementation-(bind|tools)\\.test\\.ts$" },
     {
       "pathPattern": "(^|/)src/(?:active-repos|chat-input|claude-json|claude-session-launch|cli|client|concordia|concordia-session|concordia-types|exit-deadline|graceful-exit|meta|provider-runtime-metadata|repo-origin|runtime-model-effort|session-archive|session-channel|session-dir|session-secret|session-store|session-end-skill|session-event-relay|session-id-hook|session-shutdown|session-state-authority|session-state-skill|sidecar|spawn-context|submit-watchdog|task-relay|version|vestigium|workspace-trust-seed|wrap)\\.ts$"
@@ -24,7 +25,7 @@
       "pathPattern": "(^|/)src/(?:lictor-command|live-state|pr-submit-outcome|pr-submit-proxy|report-append-error|session-identity-env|task-set-args|task-set-repo|working-target-relay)\\.ts$"
     },
     {
-      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:active_repos|chat_input|claude_json|claude_session_launch|client|collaboration_transport|concordia|concordia_session|concordia_types|exit_deadline|graceful_exit|hook_post|implementation_bind|lictor_command|live_state|main|meta|pr_submit|provider_runtime_metadata|repo_origin|report_append_error|runtime_model_effort|session_archive|session_channel|session_collaboration|session_dir|session_end_skill|session_event_relay|session_id_hook|session_identity_env|session_shutdown|session_state_authority|session_state_skill|session_store|sidecar|sidecar_context|spawn_context|submit_watchdog|task_relay|task_set_args|task_set_repo|version|vestigium|working_target_relay|workspace_trust_seed|wrap)\\.(?:cpp|hpp)$"
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:active_repos|chat_input|claude_json|claude_session_launch|client|collaboration_transport|concordia|concordia_session|concordia_types|exit_deadline|graceful_exit|hook_post|implementation_bind|lictor_command|live_state|main|meta|pr_submit|provider_runtime_metadata|repo_origin|report_append_error|runtime_model_effort|session_archive|session_channel|session_collaboration|session_dir|session_end_skill|session_event_relay|session_id_hook|session_identity_env|session_secret|session_shutdown|session_state_authority|session_state_skill|session_store|sidecar|sidecar_context|spawn_context|submit_watchdog|task_relay|task_set_args|task_set_repo|version|vestigium|working_target_relay|workspace_trust_seed|wrap)\\.(?:cpp|hpp)$"
     },
     {
       "pathPattern": "(^|/)src/contracts/(?:pr-submit-guidance|pr-submit-outcome|report-append|session-identity-env|task-set-args|task-set-repo)\\.contract\\.ts$"

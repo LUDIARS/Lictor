@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "lictor/ask_marker.hpp"
+#include "lictor/http.hpp"
 #include "lictor/jsutil.hpp"
 #include "lictor/process.hpp"
 #include "lictor/provider.hpp"
@@ -61,6 +62,7 @@ struct TranscriptTailOptions {
     std::string cwd;
     std::string session_id;
     std::string concordia_base_url;
+    http::HeaderProvider concordia_headers;
     ProviderConfig provider;
     std::shared_ptr<AgyLaunch> agy_launch;  // null = undefined / null
     std::optional<std::string> expected_codex_thread_id;

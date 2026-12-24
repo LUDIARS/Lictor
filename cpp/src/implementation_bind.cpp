@@ -3,8 +3,6 @@
 
 #include <set>
 
-#include "lictor/http.hpp"
-
 namespace lictor {
 
 namespace {
@@ -26,10 +24,11 @@ ImplementationBindProxyError unknown_implementation_bind() {
 }
 
 Json request_implementation_bind(const std::string& base_url, const std::string& session_id, const std::string& cwd,
-                                 const std::string& task) {
+                                 const std::string& task, const http::Headers& auth_headers) {
     try {
         const auto res = http::post_json(base_url + "/v1/implementation-tools/bind",
-                                         Json::object({{"cwd", cwd}, {"task", task}, {"session_id", session_id}}));
+                                         Json::object({{"cwd", cwd}, {"task", task}, {"session_id", session_id}}), 0,
+                                         auth_headers);
         const auto body = js::parse(res.body);
         if (!body || !body->is_object()) throw unknown_implementation_bind();
         if (res.ok()) return *body;

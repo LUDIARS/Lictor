@@ -31,11 +31,12 @@ Response request(const std::string& url, const Request& req) {
     return out;
 }
 
-Response post_json(const std::string& url, const Json& body, int timeout_ms) {
+Response post_json(const std::string& url, const Json& body, int timeout_ms, Headers headers) {
     Request r;
     r.method = "POST";
     r.body = js::stringify(body);
     r.timeout_ms = timeout_ms;
+    r.headers = std::move(headers);
     return request(url, r);
 }
 

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "lictor/concordia_types.hpp"
+#include "lictor/http.hpp"
 #include "lictor/jsutil.hpp"
 #include "lictor/process.hpp"
 #include "lictor/rt.hpp"
@@ -40,14 +41,27 @@ public:
 
 using WsMessageHandler = std::function<void(const Json& msg)>;
 
+// An upstream reply passed on to the sidecar's caller as is.
+struct ConcordiaProxyResponse {
+    int status = 0;
+    Json body;
+};
+
 class LivenessHandle;
 
+// Use it only while holding the js lock.
 class ConcordiaClient {
 public:
     explicit ConcordiaClient(ConcordiaConfig cfg) : cfg(std::move(cfg)) {}
     const ConcordiaConfig cfg;
 
-    RegisteredSession register_session(const ConcordiaSessionRegister& payload);
+    // owner_stamp is sent only when the metadata has no concordia_spawn_id. Keeps
+    // the session_secret of the reply for the requests that follow.
+    RegisteredSession register_session(const ConcordiaSessionRegister& payload,
+                                       const std::optional<std::string>& owner_stamp = std::nullopt);
+    // The session id and secret headers of the registered session. Empty when
+    // Concordia issued no secret or session_id is another session's.
+    http::Headers session_auth_headers(const std::optional<std::string>& session_id = std::nullopt) const;
     std::optional<Json> unregister(const std::string& id);  // nullopt on any failure
     void report_session_end_done(const std::string& id);
     void patch_session(const std::string& id, const SessionPatch& patch);
@@ -69,6 +83,12 @@ public:
     Json conflicts(const std::string& repo, const std::optional<std::string>& branch,
                    const std::optional<std::string>& exclude_session);
 
+    // Requests an AI in this session makes through the sidecar: this session's id
+    // overwrites whatever the caller put there. The upstream status is passed on.
+    ConcordiaProxyResponse proxy_delegation_invoke(const std::string& id, const Json& payload);
+    ConcordiaProxyResponse proxy_cloud_work_run(const std::string& id, const Json& payload);
+    ConcordiaProxyResponse proxy_taskflow_task(const std::string& id, const Json& payload);
+
     std::shared_ptr<LivenessHandle> open_liveness(const std::string& id, const std::optional<std::string>& enrollment,
                                                   WsMessageHandler on_message = {},
                                                   std::function<void()> on_disconnect = {});
@@ -76,6 +96,17 @@ public:
     // fetchJson: body nullopt = no body. timeout_ms 0 = none.
     Json fetch_json(const std::string& method, const std::string& path, const std::optional<Json>& body = std::nullopt,
                     int timeout_ms = 0, bool diagnose_missing_report = false);
+
+private:
+    http::Response send(const std::string& url, const http::Request& req,
+                        const std::optional<std::string>& owner_stamp = std::nullopt) const;
+    Json read_reply(const http::Response& res, const std::string& method, const std::string& path,
+                    bool diagnose_missing_report, const std::optional<std::string>& owner_stamp = std::nullopt) const;
+    ConcordiaProxyResponse proxy_session_post(const std::string& id, const std::string& path, Json payload,
+                                              const char* id_field);
+
+    std::optional<std::string> session_id_;
+    std::optional<std::string> session_secret_;  // memory only: never log or return it
 };
 
 std::string build_liveness_url(const std::string& host, int port, const std::string& session_id,

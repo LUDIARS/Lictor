@@ -161,7 +161,7 @@ std::vector<QuestionOption> extract_options(const Json& raw) {
 }
 
 std::optional<double> post_pending_question(const std::string& base_url, const std::string& session_id,
-                                            const PendingQuestion& pq) {
+                                            const PendingQuestion& pq, const http::Headers& auth_headers) {
     try {
         const std::string url = session_url(base_url, session_id, "/pending-question");
         Json options = Json::array();
@@ -173,6 +173,7 @@ std::optional<double> post_pending_question(const std::string& base_url, const s
         http::Request req;
         req.method = "POST";
         req.body = js::stringify(body);
+        req.headers = auth_headers;
         req.timeout_ms = POST_TIMEOUT_MS;
         const http::Response res = http::request(url, req);
         if (!res.ok()) return std::nullopt;
@@ -200,12 +201,14 @@ Json AnswerQuestionBody::to_json() const {
     return o;
 }
 
-bool post_answer_question(const std::string& base_url, const std::string& session_id, const AnswerQuestionBody& body) {
+bool post_answer_question(const std::string& base_url, const std::string& session_id, const AnswerQuestionBody& body,
+                          const http::Headers& auth_headers) {
     try {
         const std::string url = session_url(base_url, session_id, "/answer-question");
         http::Request req;
         req.method = "POST";
         req.body = js::stringify(body.to_json());
+        req.headers = auth_headers;
         req.timeout_ms = POST_TIMEOUT_MS;
         return http::request(url, req).ok();
     } catch (...) {
@@ -213,13 +216,15 @@ bool post_answer_question(const std::string& base_url, const std::string& sessio
     }
 }
 
-void post_resolve_question(const std::string& base_url, const std::string& session_id, double question_id) {
+void post_resolve_question(const std::string& base_url, const std::string& session_id, double question_id,
+                           const http::Headers& auth_headers) {
     try {
         const std::string url =
             session_url(base_url, session_id, "/pending-question/" + js::to_string(Json(question_id)) + "/resolve");
         http::Request req;
         req.method = "POST";
-        req.headers = {{"content-type", "application/json"}};
+        req.headers = auth_headers;
+        req.headers.emplace_back("content-type", "application/json");
         req.timeout_ms = POST_TIMEOUT_MS;
         http::request(url, req);
     } catch (...) {

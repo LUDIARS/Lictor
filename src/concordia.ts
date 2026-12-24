@@ -422,7 +422,8 @@ export class ConcordiaClient {
       if (opts.diagnoseMissingReport && isMissingReportResponse(res.status, text)) {
         throw new ReportNotFoundError();
       }
-      const safePreview = redactSecrets(text.slice(0, 200), secretsToRedact);
+      // 切ってから伏せると、 境目で割れた秘密の前半が残る。
+      const safePreview = redactSecrets(text, secretsToRedact).slice(0, 200);
       throw new Error(`Concordia ${method} ${path}: HTTP ${res.status} ${safePreview}`);
     }
     if (!text) return {} as T;

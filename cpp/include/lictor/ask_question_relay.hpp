@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "lictor/http.hpp"
 #include "lictor/jsutil.hpp"
 #include "lictor/provider.hpp"
 
@@ -37,7 +38,7 @@ std::vector<QuestionOption> extract_options(const Json& raw);
 // POST /v1/sessions/:id/pending-question. Concordia's question_id, nullopt on
 // any failure. Never throws. Blocking (await).
 std::optional<double> post_pending_question(const std::string& base_url, const std::string& session_id,
-                                            const PendingQuestion& pq);
+                                            const PendingQuestion& pq, const http::Headers& auth_headers = {});
 
 // Answer payload accepted by POST /v1/sessions/:id/answer-question. Exactly one
 // of answer_index / answer_indices / other_text is set.
@@ -51,9 +52,11 @@ struct AnswerQuestionBody {
 };
 
 // true when Concordia accepted; false on refusal / outage. Never throws.
-bool post_answer_question(const std::string& base_url, const std::string& session_id, const AnswerQuestionBody& body);
+bool post_answer_question(const std::string& base_url, const std::string& session_id, const AnswerQuestionBody& body,
+                          const http::Headers& auth_headers = {});
 // Best-effort; never throws.
-void post_resolve_question(const std::string& base_url, const std::string& session_id, double question_id);
+void post_resolve_question(const std::string& base_url, const std::string& session_id, double question_id,
+                           const http::Headers& auth_headers = {});
 
 bool provider_supports_ask_user_question(const ProviderConfig& provider);
 

@@ -14,11 +14,13 @@
 
 namespace lictor::platform {
 
-// process.env[key]; nullopt when unset.
 // process.platform === "win32"
 bool is_windows();
 
+// process.env[key]; nullopt when unset.
 std::optional<std::string> getenv_utf8(const std::string& key);
+// delete process.env[key]. Not safe while another thread reads the environment.
+void unsetenv_utf8(const std::string& key);
 // process.argv.slice(1) as UTF-8 (Windows: GetCommandLineW, not the ANSI argv).
 std::vector<std::string> args_utf8(int argc, char** argv);
 // process.cwd() / os.homedir().

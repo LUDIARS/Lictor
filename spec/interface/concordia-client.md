@@ -36,6 +36,8 @@ Lictor は Concordia（loopback `127.0.0.1:11111`、`CONCORDIA_HOST`/`CONCORDIA_
   自動で添える。応答に `session_secret` が無い古い Concordia 相手でも従来どおり動作する。
 - 実装: [`../../src/session-secret.ts`](../../src/session-secret.ts)。
 - **漏洩防止**: HTTP エラー診断や stderr ログへ `session_secret` / `ownerStamp` の平文を出さない。
+  本文を短く切るときは、 伏せてから切る (先に切ると、 境目で割れた秘密の前半が残る)。
+- **実装**: TS 版は `src/session-secret.ts`、 C++ 版は `cpp/src/session_secret.cpp`。 送る条件は同じ。
 
 ## 注意
 - `reportAppend`だけが上流404かつ`error: "report_not_found"`を本文や識別子を保持しない
