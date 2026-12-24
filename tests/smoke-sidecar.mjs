@@ -48,6 +48,7 @@ async function del(p) {
 
 const out = {
   health: await get("/v1/health"),
+  apiHealth: await get("/api/health"),
   version: await get("/v1/version"),
   meta: await get("/v1/meta"),
   sessionInfo: await get("/v1/concordia/session"),

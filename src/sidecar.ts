@@ -226,6 +226,13 @@ async function handle(
     return;
   }
 
+  // AIFormat RULE_SRE §2 の決まった形。 EXCUBITOR_SERVICE_VERSION は読まない: Lictor は Cc などが起こす
+  // 子プロセスなので、 親のサービスの版を受け継いでいることがある。
+  if (method === "GET" && url === "/api/health") {
+    writeJson(res, 200, { ok: true, service: LICTOR_NAME, version: LICTOR_VERSION });
+    return;
+  }
+
   if (method === "GET" && url === "/v1/version") {
     writeJson(res, 200, { name: LICTOR_NAME, version: LICTOR_VERSION });
     return;

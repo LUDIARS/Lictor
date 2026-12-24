@@ -168,6 +168,7 @@ Concordia の PR 一覧で受付を照合してください。
 | Method | Path                       | Body / params                          | Effect |
 |--------|----------------------------|----------------------------------------|--------|
 | GET    | `/v1/health`               | —                                      | `{"ok":true}` |
+| GET    | `/api/health`              | —                                      | `{"ok":true,"service":"lictor","version":"<semver>"}` — LUDIARS のサービスに共通の形 (AIFormat RULE_SRE §2) |
 | GET    | `/v1/version`              | —                                      | `{"name":"lictor","version":"<semver>"}` — version of the lictor binary running this sidecar (which can differ from a globally-installed `lictor` if you `npm link` from a checkout) |
 | GET    | `/v1/meta`                 | —                                      | Session meta + persona JSON |
 | GET    | `/v1/concordia/session`    | —                                      | `{session_id, persona, role_label, concordia_enabled, discord}` — `discord` = held Discord channel ids (session + meta) |
