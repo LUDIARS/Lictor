@@ -1,69 +1,91 @@
+---
+title: sidecar の共通の契約
+type: interface
+service: lictor
+domain: session-coordination
+status: draft
+---
+
 # sidecar HTTP API
 
-各 Lictor セッションは **loopback (`127.0.0.1`) のみ** で HTTP sidecar を listen
-する（port は子プロセスに `LICTOR_PORT` で渡る）。全ハンドラは loopback ガードを
-最初に通す（非ループバックは拒否）。Body cap 64 KiB、タイトル長 200 文字
-（C0/DEL を除去後）。実装は [`../../src/sidecar.ts`](../../src/sidecar.ts)。
+sidecar のどの口にも効く決まりをまとめる。口の一覧は [API の一覧](README.md)、一つずつの定義は次に置く。
 
-## エンドポイント
+| 領域 | 文書 |
+|---|---|
+| セッションの状態、題、transcript、終了 | [sidecar-session.md](sidecar-session.md) |
+| スキル、作業フォルダの読み取り | [sidecar-workspace.md](sidecar-workspace.md) |
+| 端末への入力 | [sidecar-input.md](sidecar-input.md) |
+| Concordia への中継、フックの受け口 | [sidecar-relay.md](sidecar-relay.md) |
+| 実装の道具 (bind、サービス操作、審査、PR、worktree) | [sidecar-work.md](sidecar-work.md) |
 
-| Method | Path | Body / Query | 動作 |
-|---|---|---|---|
-| GET | `/v1/health` | — | `{"ok":true}` |
-| GET | `/api/health` | — | `{"ok":true,"service":"lictor","version":"<semver>"}`（AIFormat RULE_SRE §2 の共通の形。版は Lictor 自身のもので、親から受け継いだ `EXCUBITOR_SERVICE_VERSION` は使わない） |
-| GET | `/v1/version` | — | `{"name":"lictor","version":"<semver>"}` |
-| GET | `/v1/meta` | — | セッション meta + persona JSON |
-| GET | `/v1/concordia/session` | — | `{session_id, persona, role_label, concordia_enabled, discord}`（`discord` = 保持中の Discord channel ids） |
-| GET | `/v1/pending-tasks/stat-collect/<task_id>` | — | 自セッションで保持中の定期状況収集の `{instructions}`。未保持の場合は404。 |
-| POST | `/v1/title` | `{text}` | OSC 0 発行 + 手動オーバーライド設定 |
-| POST | `/v1/title/auto` | — | 手動オーバーライド解除（次 stat 周期で auto 再開） |
-| POST | `/v1/rename` | `{text}` | claude TUI stdin に `/rename <text>\r` 注入（実セッション非ラップ時 503） |
-| POST | `/v1/slash` | `{cmd, args?}` | 汎用 slash 注入 `/<cmd> <args>\r`。`cmd` 正規表現 `^[a-z][a-z0-9-]{0,40}$` |
-| POST | `/v1/runtime/model-effort` | `{model, effort}` | CcのGenius確認後の切替。Claudeは同一 PTY への切替を直列化して`/model`→`/effort`を送信。Codex TUIは`/model`がpickerのため正確な遠隔指定をせず409 |
-| POST | `/v1/keys` | `{data}` | 生キーストローク注入（C0 制御は `\t \n \r \b ESC` 以外除去、Ctrl-C はドロップ） |
-| POST | `/v1/answer` | `{choice, escape_first?}` | `AskUserQuestion` picker 回答（`choice` 1-based, 1–50。Down×(choice-1)+Enter） |
-| POST | `/v1/chat` | `{channel, text, author_label?, in_reply_to?, scope?}` | Concordia `/v1/chat` へ中継。`session_id` を権威付与 + 保持 `discord_channel_id` 解決 + `author_label` 自動補完（混線防止） |
-| POST | `/v1/report` | `{monologue, role?}` | Concordia `/v1/reports/:id/append` へ日報独白を追記 |
-| POST | `/v1/event` | `{kind, payload?, ts?}` | Concordia `/v1/sessions/:id/event` へ中継 |
-| GET | `/v1/conflicts` | `?repo=&branch=` | Concordia `/v1/monitor/conflicts` へ中継（自身を除外） |
-| GET | `/v1/skill` | — | 注入済 skill 名一覧 + claude が走査する dir |
-| POST | `/v1/skill` | `{name, content}` | SKILL.md を書込/上書（claude が live-reload） |
-| DELETE | `/v1/skill/<name>` | — | 注入 skill を削除 |
-| GET | `/v1/lictor/task` | — | 現在タスク状態 `{branch, desc, updatedAt}` |
-| POST | `/v1/lictor/task` | `{branch?, desc?}` | Concordia session を PATCH + event 発火 + `lictor-current-task` skill 更新 |
-| POST | `/v1/shutdown` | `{reason?: string, archive?: boolean}` | Cc unregister → CLI 即時終了 → transcript flush（最大 5 秒）→ archive → sidecar 終了を開始。重複時は `{ok:true, already:true}` |
-| GET | `/v1/lictor/state` | — | `{notify, conflict, task}` スナップショット |
-| POST | `/v1/implementation-tools/bind` | `{cwd, task}` | repo/origin/branch/project codeをCcで自動解決し既存session bindingを更新 |
-| POST | `/v1/implementation-tools/service` | `{service_code, action, note?}` | testing claim → Excubitor control → release を一括実行 |
-| POST | `/v1/implementation-tools/review` | — | Revisor local PR を初回提出または再審査 |
-| POST | `/v1/pr/submit` | `{repo_path, branch?}` | 対象 checkout の local PR を Cc 経由で提出。Cc から応答を取得できなければ 502 `{"error":"pr_submission_result_unknown"}` |
-| POST | `/v1/delegation/invoke` | 委託要求 JSON | `parent_session_id` を自セッションに刻印し、メモリ保持中の `x-concordia-session-id` / `x-concordia-session-secret` を添えて Concordia `POST /v1/delegation/invoke` へ中継（未登録時 503） |
-| POST | `/v1/cloud-work/runs` | クラウド投入 JSON | `session_id` を自セッションに刻印し、秘密ヘッダーを添えて Concordia `POST /v1/cloud-work/runs` へ中継（未登録時 503） |
-| POST | `/v1/taskflow/tasks` | タスク作成 JSON | `session_id` を自セッションに刻印し、秘密ヘッダーを添えて Concordia `POST /v1/taskflow/tasks` へ中継（未登録時 503） |
-| GET | `/v1/transcript` | `?limit=N&raw=0\|1` | ラップ中 CLI の transcript（Claude/Codex JSONL）。`limit` 1–500（既定 50）。`raw=1` でパース済オブジェクト、既定は slim frame。`{path, available, total_lines, returned, frames\|lines}`。transcript-tail 非活性時 503 |
+## 待ち受け
 
-## 日報追記の診断
+- セッションごとに `127.0.0.1` の空きポートで待ち受ける。ほかの番地には bind しない。
+- ポートは、子プロセスの環境変数 `LICTOR_PORT`、Concordia に登録した `metadata.lictor_port`、Remote Control に
+  後付けしたときの登録ファイル (`<作業フォルダ>/.lictor/attached/<claude の session id>.json`) の三つで伝える。
+- 版は `GET /v1/version` で返す Lictor の版に従う。項目の追加は互換とし、受け手は知らない項目を無視する。
 
-`POST /v1/report` は既存の日報への独白追記専用で、一般の完了報告には使用しない。
-上流がHTTP404かつJSONのトップレベル`error`が`report_not_found`の場合のみ、
-HTTP404と`{"error":"report_not_found"}`を返す。上流の追加本文・URL・識別子等はこの応答に含めない。
-成功時の200、未登録時の503、その他エラーの既存500応答は維持する。他ルートには適用しない。
-日報の自動作成、再送、チャットへの転送は行わない。
+## 認証と認可
 
-## `/v1/internal/*`（hook 専用）
+- 接続元が loopback でなければ、どの口も 403 `{"error":"loopback only"}`。この確かめは、どの handler よりも先に行う。
+- 同じ PC の利用者を信頼の境とする。口ごとの資格は無い。
+- 中の AI には Concordia の秘密を見せない。秘密が要る中継 (`relay.delegation.invoke` など) では、sidecar が代わりに添える。
 
-| Method | Path | Body | 動作 |
-|---|---|---|---|
-| POST | `/v1/internal/permission-check` | `{tool_name, tool_input?, permission_mode?, guard_result?}` | PreToolUse hook の橋渡し。**全 mode** で `{deferred:true}` を即返し観測のみ記録する（decision は出さない）。hook は Claude の許可判定より前に走るため、ここで判断すると settings.json が許可するものまでカードになる |
-| POST | `/v1/internal/notification` | `{message, cwd?, claude_session_id?}` | Notification hook の橋渡し。許可待ち message のときだけ直前の観測と突き合わせて Concordia へ許可カードを出す。`{ok, kind, matched, posted, request_id}` |
-| POST | `/v1/internal/ask-question` | `{questions}` | AskUserQuestion の早期投稿 |
-| POST | `/v1/internal/send-file` | `{files, caption?}` | SendUserFile 成功後の Discord 添付中継。失敗時は絶対パスと外部応答を伏せた本文へ fallback |
-| POST | `/v1/internal/permission-response` | `{request_id, decision, reason?}` | 許可回答。TUI の開いているダイアログへ打鍵（`{ok:true, via:"keystroke"}`）。カードは投稿から 10 分で失効し、遅延回答が無関係のダイアログを操作しない |
+## 上限と待ち
+
+| 対象 | 上限 | 超えたとき |
+|---|---|---|
+| 要求の本文 | 64 KiB | 400 `body too large` |
+| 本文 (受け皿の Portus の上限) | 1 MiB | 413 |
+| ヘッダー | 16 KiB | 431 |
+| 要求を読み終えるまで | 30 秒 | 切断 |
+| 同時に処理する要求 | 4 | 空くまで待つ。待ちが 1024 を超えたら 503 |
+
+- 本文は JSON。空の本文は `{}` と読む。JSON でなければ 400 `invalid JSON`。
+- どの口も、`waitMs` を超えて処理の枠を占めない。ほかのサービスを待つ仕事はチェーンにし、`pending` で答えて枠を返す。
+- 中継の口は、相手への要求に自分の期限を持つ。期限は「相手の `waitMs` に通信の分を足した長さ」以上で、自分の `waitMs` 以下とする。
+- フックから呼ばれる口の答えは、フックの側の待ち (`hook.*` の各節) より先に返す。
+
+## error の形
+
+`{"error": "<文>"}`。値は、小文字と `_` の決まった語か、人が読む英文のどちらかである。呼び出し側が分岐に使ってよいのは、
+各 API の節の表にある語だけとする。
+
+| HTTP | `error` | 条件 | 再試行 | 復旧 |
+|---|---|---|---|---|
+| 400 | `body too large`、`invalid JSON`、項目ごとの文 | 要求が表に合わない | 不可 | 要求を直す |
+| 403 | `loopback only` | 接続元が loopback でない | 不可 | 同じ PC から呼ぶ |
+| 404 | `not found` | 知らない method と path の組 | 不可 | 一覧を確かめる |
+| 500 | 内部の例外の文 | 思わぬ失敗 | 不可 | ログを見る |
+| 503 | `sidecar closed` | 終了の途中 | 不可 | 終わったセッションとして扱う |
+| 503 | `Concordia not registered for this session` | 登録が無い (単独で動いている) | 不可 | Concordia を使わずに続ける |
+| 503 | `pty not available — sidecar not wrapping a claude session` | 端末を包んでいない | 不可 | 入力の口を使わない |
+
+## 共通の受け入れケース
+
+| 入力・状況 | 期待結果 |
+|---|---|
+| loopback でない接続元 | 403。handler は動かない |
+| 64 KiB を超える本文 | 400 `body too large`。状態は変わらない |
+| 知らない path | 404 `not found` |
+| Concordia に登録していないセッションで中継の口を呼ぶ | 503。例外の文や stack trace は出ない |
+| Concordia が答えないまま、中継の要求が 4 つ重なる | 5 つ目の `GET /api/health` が `waitMs` 以内に 200 を返す |
+
+## 現物との差
+
+2026-12-25、19856b0 をビルドし、偽の Concordia と偽の `claude` につないで確かめた分には「実測」と書く。
+
+- **遅い中継が 4 つ重なると、死活確認も止まる (実測)。** 3 つまでは 0.01 秒未満で答え、4 つ目で `GET /v1/health` が 8 秒待っても
+  答えなかった。中継の多くが期限を持たず、既定の 10 分まで待つためである。
+- 中継先が 4xx を返しても、`relay.chat.send`・`relay.event.send`・`work.service.operate`・`work.review.submit` は 500 に変える。
+  呼び出し側は、要求の誤りと相手の故障を見分けられない。
+- 500 の `error` に、内部の例外の文がそのまま入る。
 
 ## セキュリティ不変条件
+
 - 全エンドポイントは `127.0.0.1` バインド + ハンドラ先頭で loopback 検証。
 - TUI へ書き込む系（rename/slash/runtime model-effort/keys/answer/permission-response）は
-  注入前に必ずサニタイズ。許可回答は外部文字列を pty へ流さず、`permission-answer.ts` の
+  注入前に必ずサニタイズ。許可回答は外部文字列を pty へ流さず、`permission_answer.cpp` の
   固定シーケンス（Enter / ESC）だけを使う
   （C0/DEL 除去・先頭 `/` 除去で slash チェイン防止・長さ cap）。詳細は
   [`../feature/keystroke-injection.md`](../feature/keystroke-injection.md)。
