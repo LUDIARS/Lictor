@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 // src/codex-transcript-successor.ts
 #include "lictor/codex_transcript_successor.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/meta.hpp"
 
 #include "lictor/platform.hpp"

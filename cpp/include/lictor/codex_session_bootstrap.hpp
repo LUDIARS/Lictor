@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 #pragma once
 // src/codex-session-bootstrap.ts — initialize App Server, validate auth, bind a
 // thread, then persist the seq=0 binding frame.

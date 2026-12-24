@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/attach-delivery.ts: mailbox items -> claude hook output (pure).
 #include <optional>

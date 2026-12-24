@@ -1,3 +1,4 @@
+// Domain: ask-marker-relay
 #pragma once
 // src/ask-question-relay.ts — detect AskUserQuestion / ExitPlanMode tool_use in
 // Claude's transcript JSONL and relay them to Concordia's pending-question API.

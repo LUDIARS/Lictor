@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-end-skill.ts — the provider-neutral `session-end` skill.
 namespace lictor {

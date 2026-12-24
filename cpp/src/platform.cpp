@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #include "lictor/platform.hpp"
 
 #include <cstdio>

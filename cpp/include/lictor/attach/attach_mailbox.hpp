@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/attach-mailbox.ts: the bridge-attach mailbox (one JSON file per
 // item under <attach-dir>/<claude-session-id>/inbox/). The deliver hook's own

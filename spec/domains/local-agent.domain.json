@@ -9,6 +9,9 @@
     },
     {
       "pathPattern": "(^|/)tests/local-(?:agent-)?[a-z0-9-]+\\.test\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/local_agent/[^/]+$"
     }
   ]
 }

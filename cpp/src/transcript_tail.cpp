@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/transcript-tail.ts
 //
 // Polling (500ms) like the TS: each tick runs on its own thread under the js

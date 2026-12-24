@@ -1,0 +1,17 @@
+{
+  "name": "native-runtime",
+  "description": "C++ 版の土台。 Node.js の実行モデルと標準 API (js lock と task、 path、 JSON、 日付、 子プロセス、 HTTP、 pty、 端末、 シグナル) を同じ意味で提供する。 端末と pty へ書く前の文字列のサニタイズ (text) と、 Augur の契約ランタイムの C++ 版もここに置く。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:http|js_date|js_json|jsutil|node_path|platform|process|pty|pty_detail|pty_posix|pty_win|rt|signals|signals_posix|signals_win|terminal|text)\\.(?:cpp|hpp)$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/contracts/contract_runtime\\.(?:cpp|hpp)$"
+    }
+  ],
+  "specRefs": [
+    "spec/plan/2026-12-13-cpp-migration.md"
+  ]
+}

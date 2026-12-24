@@ -1,3 +1,4 @@
+// Domain: local-agent
 // src/local-agent/compaction.ts
 #include "lictor/local_agent/compaction.hpp"
 

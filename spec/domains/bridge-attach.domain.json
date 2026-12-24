@@ -1,0 +1,20 @@
+{
+  "name": "bridge-attach",
+  "description": "Remote Control (bridge) で起動済みのセッションへ Lictor を後付けする経路。 起動する条件の判定、 登録簿、 郵便受け (ファイル) による Concordia 通知の受け渡し、 ツール実行の合間に郵便を渡す hook。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    {
+      "pathPattern": "(^|/)src/attach/[^/]+\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/attach/[^/]+$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/file_hooks\\.(?:cpp|hpp)$"
+    }
+  ],
+  "specRefs": [
+    "SPEC-BRIDGE-ATTACH"
+  ]
+}

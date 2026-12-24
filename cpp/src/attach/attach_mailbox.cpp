@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 // src/attach/attach-mailbox.ts
 #include "lictor/attach/attach_mailbox.hpp"
 

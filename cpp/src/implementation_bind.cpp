@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/implementation_bind.hpp"
 
 #include <set>

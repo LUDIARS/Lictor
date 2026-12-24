@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // Child processes (node:child_process replacement). Strings are UTF-8; on
 // Windows the command line is built with the MSVCRT quoting rules, as libuv

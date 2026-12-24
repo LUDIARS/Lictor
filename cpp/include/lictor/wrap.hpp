@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/wrap.ts — run a provider CLI inside a pty with the Lictor sidecar,
 // Concordia registration, transcript relay and inject plumbing.

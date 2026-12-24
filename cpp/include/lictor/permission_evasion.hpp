@@ -1,3 +1,4 @@
+// Domain: permission-governance
 #pragma once
 // src/permission-evasion.ts
 #include <string>

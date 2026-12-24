@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/pending-tasks.ts
 #include <string>

@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/agy-binding.ts — bind this PTY's agy conversation from launch evidence.
 #include <cstdint>

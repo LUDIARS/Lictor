@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/session-dir.ts
 #include "lictor/session_dir.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: structor-worktree
 #pragma once
 // src/structor/structor-runner.ts
 #include <functional>

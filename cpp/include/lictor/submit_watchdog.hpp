@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/submit-watchdog.ts
 #include <cstdint>

@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // fetch() replacement over Portus: blocking, releases the js lock while waiting.
 #include <optional>

@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/vestigium.ts: observability is best-effort.
 //

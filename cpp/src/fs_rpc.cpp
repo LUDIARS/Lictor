@@ -1,3 +1,4 @@
+// Domain: context-injection
 // src/fs-rpc.ts
 #include "lictor/fs_rpc.hpp"
 

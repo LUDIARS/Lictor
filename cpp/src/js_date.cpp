@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #include "lictor/js_date.hpp"
 
 #include <cmath>

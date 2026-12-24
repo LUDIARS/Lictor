@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/runtime-model-effort.ts
 #include "lictor/runtime_model_effort.hpp"
 

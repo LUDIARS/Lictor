@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/session_event_relay.hpp"
 
 #include <algorithm>

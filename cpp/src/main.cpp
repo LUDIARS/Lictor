@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/cli.ts — the single lictor entrypoint (C++ port).
 #include <cstdio>
 #include <exception>

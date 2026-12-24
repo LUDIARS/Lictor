@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // JSON.stringify-compatible output for portus::Json. Portus' dump() is valid
 // JSON but not byte-identical (\b \f, DEL, %.17g numbers). Hook stdout and

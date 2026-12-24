@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/session-end-skill.ts
 #include "lictor/session_end_skill.hpp"
 

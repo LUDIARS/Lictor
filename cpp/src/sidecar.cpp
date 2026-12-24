@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/sidecar.hpp"
 
 #include <cmath>

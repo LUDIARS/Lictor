@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/grok-turn-frames.ts — accumulate Grok assistant chunks into turn-phase text frames.
 #include <optional>

@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/cost-one-shot.ts. Payloads are Json objects (CostOneShotPayload).
 #include <optional>

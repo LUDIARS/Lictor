@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/client.hpp"
 
 #include <cmath>

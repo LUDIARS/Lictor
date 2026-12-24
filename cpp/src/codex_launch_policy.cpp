@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 // src/codex-launch-policy.ts
 #include "lictor/codex_launch_policy.hpp"
 

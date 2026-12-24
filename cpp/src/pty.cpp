@@ -1,3 +1,4 @@
+// Domain: native-runtime
 // Shared part of the node-pty / process.stdin port (see lictor/pty.hpp):
 // the StringDecoder-style chunker and the console listener registries.
 #include "lictor/pty.hpp"

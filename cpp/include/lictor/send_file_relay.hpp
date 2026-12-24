@@ -1,3 +1,4 @@
+// Domain: session-artifact-relay
 #pragma once
 // src/send-file-relay.ts: relaying SendUserFile to Discord (pure logic).
 // extractSendFileRelay itself lives in hooks.hpp (extract_send_file_relay,

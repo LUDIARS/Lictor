@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/submit-watchdog.ts
 #include "lictor/submit_watchdog.hpp"
 

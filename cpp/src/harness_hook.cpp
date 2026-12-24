@@ -1,3 +1,4 @@
+// Domain: context-injection
 // src/harness-hook.ts
 #include "lictor/harness_hook.hpp"
 

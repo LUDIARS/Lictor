@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/implementation-bind.ts (LI-BIND-01)
 #include <stdexcept>

@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/chat_input.hpp"
 
 #include "lictor/contracts/contract_runtime.hpp"

@@ -1,3 +1,4 @@
+// Domain: ask-marker-relay
 #pragma once
 // src/ask-json.ts — ask marker (```ask + JSON) extraction and lenient parse.
 // Pure functions on UTF-8 text.

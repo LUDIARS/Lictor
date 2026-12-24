@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/claude-json.ts
 #include "lictor/claude_json.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/initial-prompt-echo.ts: drop the first inject that repeats the launch-argument prompt.
 #include <functional>

@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 // src/attach/attach-delivery.ts
 #include "lictor/attach/attach_delivery.hpp"
 

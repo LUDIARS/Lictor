@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-identity-env.ts (C-5)
 #include <array>

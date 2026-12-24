@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/sidecar.ts: the per-session loopback HTTP sidecar on top of Portus.
 #include <functional>

@@ -1,3 +1,4 @@
+// Domain: local-agent
 // src/local-agent/ollama.ts
 #include "lictor/local_agent/ollama.hpp"
 

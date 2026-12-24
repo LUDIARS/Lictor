@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/run-attached.ts: `lictor attach` — the headless resident process for a bridge session.
 #include <string>

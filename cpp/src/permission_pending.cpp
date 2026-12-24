@@ -1,3 +1,4 @@
+// Domain: permission-governance
 // src/permission-pending.ts
 #include "lictor/permission_pending.hpp"
 

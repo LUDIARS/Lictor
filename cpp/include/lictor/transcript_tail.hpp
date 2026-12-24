@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/transcript-tail.ts — tail the wrapped agent's transcript JSONL and relay
 // each record to Concordia as transcript-frames (500ms poll, claim files,

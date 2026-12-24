@@ -1,3 +1,4 @@
+// Domain: ask-marker-relay
 #pragma once
 // src/ask-marker.ts — the ```ask text protocol (steering prompts, detection,
 // fallback rendering).

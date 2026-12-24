@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/client.ts: `lictor cli <sub> ...`, the subcommands that talk to this
 // session's sidecar over loopback HTTP.

@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/transcript-path-report.ts — coalesced, acknowledged delivery of the
 // currently bound transcript path.

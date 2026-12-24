@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/transcript-sink.ts
 #include "lictor/transcript_sink.hpp"
 

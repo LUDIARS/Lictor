@@ -1,3 +1,4 @@
+// Domain: context-injection
 #include "lictor/conflict_watcher.hpp"
 
 namespace lictor {

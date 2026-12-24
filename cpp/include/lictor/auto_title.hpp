@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/auto-title.ts
 #include <optional>

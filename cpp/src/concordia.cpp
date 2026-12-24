@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/concordia.hpp"
 
 #include <condition_variable>

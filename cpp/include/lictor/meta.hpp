@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/meta.ts
 #include <optional>

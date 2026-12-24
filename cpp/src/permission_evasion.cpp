@@ -1,3 +1,4 @@
+// Domain: permission-governance
 // src/permission-evasion.ts
 #include "lictor/permission_evasion.hpp"
 

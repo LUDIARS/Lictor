@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 // src/codex-resume-binding.ts
 #include "lictor/codex_resume_binding.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/wrap.ts — see lictor/wrap.hpp.
 #include "lictor/wrap.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/exit_deadline.hpp"
 
 #include <atomic>

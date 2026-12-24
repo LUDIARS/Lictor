@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // node-pty (the `pty.spawn` / IPty surface src/wrap.ts uses) and the bits of
 // process.stdin / process.stdout that wrap.ts touches (isTTY, setRawMode,

@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/event-reactor.ts (+ TitleState from src/sidecar.ts)
 #include <functional>

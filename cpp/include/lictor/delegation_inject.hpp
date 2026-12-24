@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/delegation-inject.ts: auto-inject of the delegation prompt.
 #include <functional>

@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/concordia.ts: Concordia HTTP client and the /ws liveness socket.
 #include <atomic>

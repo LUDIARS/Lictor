@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/pending-stat-instructions.ts
 #include <optional>

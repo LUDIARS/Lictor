@@ -1,3 +1,4 @@
+// Domain: local-agent
 #pragma once
 // src/local-agent/hooks.ts: lifecycle hooks (subset of the Claude Code hook
 // contract). Every error is swallowed.

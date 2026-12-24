@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/attach-reactor.ts: Concordia events while attached go to the mailbox.
 #include <functional>

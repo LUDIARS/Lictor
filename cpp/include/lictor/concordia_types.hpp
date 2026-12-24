@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/concordia-types.ts: the subset of Concordia API shapes Lictor uses.
 // Responses stay as Json (Concordia may add fields); the structs below are

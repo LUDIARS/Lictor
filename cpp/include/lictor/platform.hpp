@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // The few OS calls the hooks and the CLI need, with UTF-8 strings on every
 // platform. On Windows the narrow CRT APIs (getenv, argv, fs::path::string)

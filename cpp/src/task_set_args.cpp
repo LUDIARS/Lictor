@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/task_set_args.hpp"
 
 #include <algorithm>

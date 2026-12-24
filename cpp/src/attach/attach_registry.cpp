@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 // src/attach/attach-registry.ts
 #include "lictor/attach/attach_registry.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/exit-deadline.ts: wait for cleanup, but exit after a deadline regardless.
 #include <functional>

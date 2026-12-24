@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 // src/attach/attach-port.ts
 #include "lictor/attach/attach_port.hpp"
 

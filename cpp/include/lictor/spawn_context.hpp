@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/spawn-context.ts
 #include <string>

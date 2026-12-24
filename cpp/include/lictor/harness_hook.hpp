@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/harness-hook.ts: the --settings hook config Lictor hands to claude.
 #include <optional>

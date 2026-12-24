@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-store.ts: prepare this launch's session dir and decide whether claude may use it.
 #include <memory>

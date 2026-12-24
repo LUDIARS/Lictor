@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/session-shutdown.ts
 #include "lictor/session_shutdown.hpp"
 

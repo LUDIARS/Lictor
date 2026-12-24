@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/memory-loader.ts
 #include <string>

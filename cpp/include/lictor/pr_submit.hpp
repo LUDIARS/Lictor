@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/pr-submit-proxy.ts + src/pr-submit-outcome.ts (LI-PR-SUBMIT-01)
 #include <optional>

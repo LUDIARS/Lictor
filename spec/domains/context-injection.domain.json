@@ -9,6 +9,12 @@
     },
     {
       "pathPattern": "(^|/)tests/(?:conflict-watcher|delegation-inject|event-reactor|fs-rpc|harness-hook|initial-prompt|initial-prompt-echo|inject-origin|inject-report|memory-loader|pending-tasks|skill-injector|startup-inject-gate)\\.test\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)src/(?:pending-stat-instructions)\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:conflict_watcher|delegation_inject|event_reactor|fs_rpc|harness_hook|initial_prompt|initial_prompt_echo|inject_origin|inject_report|memory_loader|pending_stat_instructions|pending_tasks|skill_injector|startup_inject_gate)\\.(?:cpp|hpp)$"
     }
   ]
 }

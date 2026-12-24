@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/transcript-path-report.ts
 #include "lictor/transcript_path_report.hpp"
 

@@ -1,3 +1,4 @@
+// Domain: context-injection
 #include "lictor/inject_report.hpp"
 
 #include <cstdio>

@@ -1,3 +1,4 @@
+// Domain: structor-worktree
 #include "lictor/structor/structor_runner.hpp"
 
 #include "lictor/node_path.hpp"

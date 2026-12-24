@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #include "lictor/concordia_session.hpp"
 
 #include <cstdio>

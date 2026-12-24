@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/runtime-model-effort.ts: /model + /effort switch on the wrapped TUI.
 #include <optional>

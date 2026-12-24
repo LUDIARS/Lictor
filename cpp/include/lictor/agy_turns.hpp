@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/agy-turns.ts — turn agy SQLite rows into transcript frames.
 #include <cstdint>

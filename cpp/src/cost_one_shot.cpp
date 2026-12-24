@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #include "lictor/cost_one_shot.hpp"
 
 #include "lictor/concordia.hpp"

@@ -1,3 +1,4 @@
+// Domain: ask-marker-relay
 // src/pending-question-gate.ts
 #include "lictor/pending_question_gate.hpp"
 

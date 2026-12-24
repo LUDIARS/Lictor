@@ -1,3 +1,4 @@
+// Domain: permission-governance
 // src/permission-notify.ts
 #include "lictor/permission_notify.hpp"
 

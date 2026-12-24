@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/agy-wire.ts — minimal protobuf wire reader for agy's SQLite step blobs.
 #include <cstdint>

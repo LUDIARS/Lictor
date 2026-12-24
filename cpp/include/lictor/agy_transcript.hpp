@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/agy-transcript.ts — agy (SQLite-backed) transcript relay.
 #include <functional>

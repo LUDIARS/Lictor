@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-event-relay.ts: hold delivery events that arrive before dispatch is ready.
 #include <cstdint>

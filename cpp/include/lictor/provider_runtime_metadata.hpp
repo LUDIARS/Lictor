@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/provider-runtime-metadata.ts: --model / --effort from the provider args.
 #include <optional>

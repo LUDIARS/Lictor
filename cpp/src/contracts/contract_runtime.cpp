@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #include "lictor/contracts/contract_runtime.hpp"
 
 #include <map>

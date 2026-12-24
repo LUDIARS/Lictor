@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/task-set-repo.ts
 #include "lictor/task_set_repo.hpp"
 

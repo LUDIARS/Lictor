@@ -1,3 +1,4 @@
+// Domain: context-injection
 // src/initial-prompt.ts
 #include "lictor/initial_prompt.hpp"
 

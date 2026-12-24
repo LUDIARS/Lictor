@@ -1,3 +1,4 @@
+// Domain: session-coordination
 // src/provider-runtime-metadata.ts
 #include "lictor/provider_runtime_metadata.hpp"
 

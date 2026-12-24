@@ -1,3 +1,4 @@
+// Domain: ask-marker-relay
 #include "lictor/task_inquiry.hpp"
 
 namespace lictor {

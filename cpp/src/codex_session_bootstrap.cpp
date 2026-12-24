@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 // src/codex-session-bootstrap.ts
 #include "lictor/codex_session_bootstrap.hpp"
 

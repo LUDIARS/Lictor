@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-shutdown.ts
 #include <functional>

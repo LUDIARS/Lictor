@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/session-state-authority.ts: --state-dir-b64 <base64url> argument for session-id-hook.
 #include <optional>

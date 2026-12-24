@@ -1,3 +1,4 @@
+// Domain: session-coordination
 #pragma once
 // src/claude-json.ts: the shared door to ~/.claude.json (Claude Code settings).
 #include <functional>

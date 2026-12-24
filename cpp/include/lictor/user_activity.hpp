@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #pragma once
 // src/user-activity.ts: debounced "the human typed" signal.
 #include <cstdint>

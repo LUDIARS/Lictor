@@ -1,3 +1,4 @@
+// Domain: local-agent
 #pragma once
 // src/local-agent/transcript.ts: JSONL transcript + resume.
 #include <string>

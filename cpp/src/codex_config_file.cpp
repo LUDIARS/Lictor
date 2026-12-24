@@ -1,3 +1,4 @@
+// Domain: codex-runtime-bridge
 // src/codex-config-file.ts
 #include "lictor/codex_config_file.hpp"
 

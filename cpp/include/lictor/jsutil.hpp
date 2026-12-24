@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // Small Node/JS equivalents used across the port: fs helpers on UTF-8 paths,
 // string helpers with JS semantics, JSON access helpers.

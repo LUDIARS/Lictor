@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/attach-registry.ts: bridge attach registration file
 // (<workspace>/.lictor/attached/<claude-session-id>.json).

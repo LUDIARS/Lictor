@@ -1,3 +1,4 @@
+// Domain: permission-governance
 #pragma once
 // Short-lived Claude Code hooks (`lictor cli <name>-hook`), ported from
 //   src/permission-hook.ts    PreToolUse  -> /v1/internal/permission-check

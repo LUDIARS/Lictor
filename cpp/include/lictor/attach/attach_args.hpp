@@ -1,3 +1,4 @@
+// Domain: bridge-attach
 #pragma once
 // src/attach/attach-args.ts: `lictor attach` arguments.
 #include <string>

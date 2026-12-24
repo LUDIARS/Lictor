@@ -1,3 +1,4 @@
+// Domain: local-agent
 // src/local-agent/transcript.ts
 #include "lictor/local_agent/transcript.hpp"
 

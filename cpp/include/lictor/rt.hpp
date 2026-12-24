@@ -1,3 +1,4 @@
+// Domain: native-runtime
 #pragma once
 // JS-like execution model for the port.
 //

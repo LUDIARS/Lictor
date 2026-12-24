@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 #include "lictor/stat.hpp"
 
 #include "lictor/concordia_types.hpp"

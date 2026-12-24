@@ -1,3 +1,4 @@
+// Domain: context-injection
 #pragma once
 // src/fs-rpc.ts: cwd-confined filesystem RPC (read / list / grep) for the
 // Concordia Web UI. Every operation goes through resolve_safe.

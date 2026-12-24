@@ -1,3 +1,4 @@
+// Domain: ask-marker-relay
 #pragma once
 // src/task-inquiry.ts
 #include <optional>

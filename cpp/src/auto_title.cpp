@@ -1,3 +1,4 @@
+// Domain: transcript-observation
 // src/auto-title.ts
 #include "lictor/auto_title.hpp"
 
