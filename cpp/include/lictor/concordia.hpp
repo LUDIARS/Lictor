@@ -91,8 +91,10 @@ public:
     Json event(const std::string& id, const ConcordiaEventPayload& payload, int timeout_ms = 0);
     Json inquiry(const ConcordiaInquiryPayload& payload);
     Json bind_implementation(const std::string& id, const std::string& cwd, const std::string& task);
-    Json control_implementation_service(const std::string& id, const std::string& service_code, const std::string& action,
-                                        const std::optional<std::string>& note);
+    // Declares a test of a service / drops this session's declaration. POST /v1/testing/{claim,release}
+    Json testing_claim(const std::string& id, const std::string& service, const std::optional<std::string>& branch,
+                       const std::string& note);
+    void testing_release(const std::string& id, const std::string& service);
     Json submit_implementation_review(const std::string& id);
     Json submit_direct_local_pr(const std::string& id, const std::string& repo_path, const std::optional<std::string>& branch);
     Json permission_request(const std::string& id, const std::string& request_id, const std::string& tool_name,

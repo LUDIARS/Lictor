@@ -42,6 +42,7 @@ struct SidecarContext {
     std::shared_ptr<ConcordiaClient> concordia;  // null: Concordia disabled / not registered
     std::optional<std::string> session_id;
     std::optional<std::string> role_label;
+    std::optional<std::string> excubitor_url;  // empty: from the environment
     std::shared_ptr<SkillInjector> injector;
     std::shared_ptr<PendingStatInstructions> pending_stat_instructions;
     // Raw writes to the wrapped CLI's pty. Empty: no pty (503 paths). Callers sanitize first.

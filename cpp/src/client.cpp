@@ -32,7 +32,7 @@ constexpr int kPrSubmitDeadlineMs = 120'000;
 constexpr int kRequestDeadlineMs = 15'000;
 constexpr int kBindDeadlineMs = 40'000;
 constexpr int kReviewDeadlineMs = 130'000;
-constexpr int kServiceDeadlineMs = 160'000;
+constexpr int kServiceDeadlineMs = 35 * 60 * 1000;  // a restart may build
 constexpr int kWorktreeDeadlineMs = 200'000;
 
 bool is_pr_submit_response_loss_code(const std::string& code) {

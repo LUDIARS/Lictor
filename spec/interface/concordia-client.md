@@ -34,10 +34,10 @@ Lictor は Concordia（loopback `127.0.0.1:11111`、`CONCORDIA_HOST`/`CONCORDIA_
 | クラウド投入 | `POST /v1/cloud-work/runs` | 中継時（`session_id` 刻印 + 秘密ヘッダー付与） | 300 秒 | 無い |
 | タスク作成 | `POST /v1/taskflow/tasks` | 中継時（`session_id` 刻印 + 秘密ヘッダー付与） | 2 秒 | 無い |
 | 単発の費用 | `POST /v1/cost/one-shots` | 手元で単発の推論を動かした後 | - | 無い |
-| 実装の道具 | `POST /v1/implementation-tools/{bind,service,review}` | `work.*` 受信時 | `bind` 30 秒、`service` 150 秒、`review` 120 秒 | 無い |
+| 実装の道具 | `POST /v1/implementation-tools/{bind,review}` | `work.*` 受信時 | `bind` 30 秒、`review` 120 秒 | 無い |
 | 競合確認 | `GET /v1/monitor/conflicts` | `relay.conflict.read` 受信時 + 60s ポーリング | 2 秒 | ある |
 | local PR の提出 | `POST /v1/prs/local/direct` | `work.pr.submit` 受信時 | 90 秒 | ある。要求の項目と、結果不明の文の形も合う |
-| テストの宣言 (予定) | `POST /v1/testing/{claim,release}` | `work.service.operate` を Lictor の中へ移した後 | 5 秒 | ある。`CONCORDIA_WORKFLOW_TEST_ENABLED=1` でないと 409 `workflow_disabled` |
+| テストの宣言 | `POST /v1/testing/{claim,release}` | `work.service.operate` 受信時 | 5 秒 | ある。`CONCORDIA_WORKFLOW_TEST_ENABLED=1` でないと 409 `workflow_disabled` |
 
 ### C++ 版の Concordia との突き合わせ
 
@@ -45,8 +45,8 @@ Lictor は Concordia（loopback `127.0.0.1:11111`、`CONCORDIA_HOST`/`CONCORDIA_
   (Concordia の `spec/plan/2026-12-22-lictor-execution-side.md`、2026-12-22〜23) で、その受け口は Nexus にまだ無い。
 - そのため、**Concordia を C++ 版へ替えると、今の Lictor は登録できず、中継の口のほとんどが失敗する。** 残るのは競合確認と
   local PR の提出だけになる。Lictor の側は、登録に失敗しても単独で動き続ける。
-- 替える前に要るのは、登録先を分ける設定 (`NEXUS_HOST`、`NEXUS_PORT`)、Nexus の受け口、`work.service.operate` の手順の移動の
-  三つである。`NEXUS_*` が無いときは、今と同じ動きにする。
+- 替える前に要るのは、登録先を分ける設定 (`NEXUS_HOST`、`NEXUS_PORT`)、Nexus の受け口の
+  二つである。`NEXUS_*` が無いときは、今と同じ動きにする。
 
 ## セッション秘密と本人の端末印（`actio:ac7a1717-06f5-43c6-b291-168cd44fb1e1`）
 - **本人の印（端末起動）**: 起動時に `CONCORDIA_OWNER_STAMP`（32 文字以上、制御文字不可）を
