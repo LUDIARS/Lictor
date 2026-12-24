@@ -29,6 +29,19 @@ bool is_loopback_peer(const std::string& remote_addr) {
     return remote_addr == "127.0.0.1" || remote_addr == "::1" || remote_addr == "::ffff:127.0.0.1";
 }
 
+std::optional<std::string> request_refusal(const std::optional<std::string>& origin,
+                                           const std::optional<std::string>& host) {
+    if (origin) return "origin_not_allowed";
+    std::string name = host.value_or("");
+    if (const auto colon = name.rfind(':');
+        colon != std::string::npos && name.find_first_not_of("0123456789", colon + 1) == std::string::npos)
+        name.resize(colon);
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+    if (name == "127.0.0.1" || name == "localhost") return std::nullopt;
+    return "host_not_allowed";
+}
+
 std::optional<std::string> resolve_discord_channel_id(const SidecarContext& ctx, const std::string& channel) {
     if (!ctx.meta.discord) return std::nullopt;
     const DiscordChannels& d = *ctx.meta.discord;
@@ -818,6 +831,11 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
     // Loopback guard first, before any handler.
     options.middlewares.push_back([](RequestContext& rc, const portus::Next& next) -> Reply {
         if (!is_loopback_peer(rc.remote_addr)) return Reply(403, "{\"error\":\"loopback only\"}");
+        const auto header = [&rc](const char* name) -> std::optional<std::string> {
+            const std::string* value = rc.headers.find(name);
+            return value ? std::optional<std::string>(*value) : std::nullopt;
+        };
+        if (const auto refusal = request_refusal(header("origin"), header("host"))) return error(403, *refusal);
         return next();
     });
     impl->server = std::make_unique<portus::HttpServer>(rt::loop(), std::move(options));

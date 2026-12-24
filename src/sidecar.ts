@@ -28,6 +28,7 @@ import { writePermissionLog } from "./permission-log.js";
 import type { PermissionPendingBuffer, PermissionObservation } from "./permission-pending.js";
 import type { PermissionAuditWriter } from "./permission-audit.js";
 import { PermissionRuntime } from "./permission-runtime.js";
+import { requestRefusal } from "./request-guard.js";
 import {
   buildSendFileFallbackText,
   buildSendFileText,
@@ -140,6 +141,8 @@ export async function startSidecar(ctx: SidecarContext): Promise<Sidecar> {
       res.end('{"error":"loopback only"}');
       return;
     }
+    const refusal = requestRefusal(req.headers);
+    if (refusal) return writeJson(res, 403, { error: refusal });
 
     void handle(req, res, ctx, permissions).catch((err) => {
       writeJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
