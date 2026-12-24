@@ -46,22 +46,6 @@ std::exception_ptr closed_error(const std::string& message) {
     return std::make_exception_ptr(CodexAppServerError("codex_app_server_closed", message));
 }
 
-std::string signal_name(int sig) {
-    static const std::map<int, const char*> names = {
-        {SIGINT, "SIGINT"}, {SIGILL, "SIGILL"}, {SIGABRT, "SIGABRT"}, {SIGFPE, "SIGFPE"}, {SIGSEGV, "SIGSEGV"},
-        {SIGTERM, "SIGTERM"},
-#ifndef _WIN32
-        {SIGHUP, "SIGHUP"}, {SIGQUIT, "SIGQUIT"}, {SIGTRAP, "SIGTRAP"}, {SIGBUS, "SIGBUS"}, {SIGKILL, "SIGKILL"},
-        {SIGUSR1, "SIGUSR1"}, {SIGUSR2, "SIGUSR2"}, {SIGPIPE, "SIGPIPE"}, {SIGALRM, "SIGALRM"},
-        {SIGCHLD, "SIGCHLD"}, {SIGCONT, "SIGCONT"}, {SIGSTOP, "SIGSTOP"}, {SIGTSTP, "SIGTSTP"},
-        {SIGTTIN, "SIGTTIN"}, {SIGTTOU, "SIGTTOU"}, {SIGXCPU, "SIGXCPU"}, {SIGXFSZ, "SIGXFSZ"},
-        {SIGVTALRM, "SIGVTALRM"}, {SIGPROF, "SIGPROF"}, {SIGSYS, "SIGSYS"},
-#endif
-    };
-    const auto it = names.find(sig);
-    return it != names.end() ? it->second : std::to_string(sig);
-}
-
 std::string redact_diagnostic(const std::string& message) {
     static const std::regex key_re("\\b(?:sk|sess|rk)-[A-Za-z0-9_-]{8,}\\b", std::regex::ECMAScript);
     static const std::regex bearer_re("(authorization\\s*[:=]\\s*bearer\\s+)[^\\s]+",
@@ -227,7 +211,7 @@ struct CodexAppServerClient::State : std::enable_shared_from_this<State> {
         const std::exception_ptr error =
             fatal_error ? fatal_error
                         : closed_error("codex app-server exited (code=" + (code ? std::to_string(*code) : "null") +
-                                       ", signal=" + (signal ? signal_name(*signal) : "null") + ")");
+                                       ", signal=" + (signal ? proc::signal_name(*signal) : "null") + ")");
         reject_all(error);
         exit_promise.resolve(true);
     }

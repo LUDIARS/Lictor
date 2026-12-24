@@ -22,20 +22,13 @@
 #include "lictor/grok_transcript_frames.hpp"
 #include "lictor/grok_turn_frames.hpp"
 #include "lictor/http.hpp"
+#include "lictor/fs_stat.hpp"
 #include "lictor/node_path.hpp"
 #include "lictor/numeric.hpp"
 #include "lictor/platform.hpp"
 #include "lictor/rt.hpp"
 #include "lictor/text.hpp"
 #include "lictor/transcript_path_report.hpp"
-
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
 namespace lictor {
 
@@ -159,95 +152,13 @@ const Json& value_or_null(const Json* v) {
 
 // ---- file system --------------------------------------------------------------
 
-struct FileStat {
-    bool is_file = false;
-    bool is_dir = false;
-    double size = 0;
-    double mtime_ms = 0;
-    std::string identity;  // `${dev}:${ino}:${birthtimeMs}`
-};
-
-std::optional<FileStat> stat_path(const std::string& path) {
-#ifdef _WIN32
-    const fs::path p = platform::to_fs_path(path);
-    HANDLE h = ::CreateFileW(p.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                             nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return std::nullopt;
-    BY_HANDLE_FILE_INFORMATION info{};
-    const BOOL ok = ::GetFileInformationByHandle(h, &info);
-    ::CloseHandle(h);
-    if (!ok) return std::nullopt;
-    const auto filetime_ms = [](const FILETIME& ft) {
-        const std::uint64_t t = (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-        return (static_cast<double>(t) - 116444736000000000.0) / 10000.0;
-    };
-    FileStat st;
-    st.is_dir = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-    st.is_file = !st.is_dir;
-    st.size = static_cast<double>((static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow);
-    st.mtime_ms = filetime_ms(info.ftLastWriteTime);
-    const std::uint64_t ino = (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
-    st.identity = std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string(ino) + ":" +
-                  num(filetime_ms(info.ftCreationTime));
-    return st;
-#else
-    struct stat sb{};
-    if (::stat(path.c_str(), &sb) != 0) return std::nullopt;
-    FileStat st;
-    st.is_file = S_ISREG(sb.st_mode);
-    st.is_dir = S_ISDIR(sb.st_mode);
-    st.size = static_cast<double>(sb.st_size);
-#if defined(__APPLE__)
-    st.mtime_ms = static_cast<double>(sb.st_mtimespec.tv_sec) * 1000.0 + static_cast<double>(sb.st_mtimespec.tv_nsec) / 1e6;
-    const double birth =
-        static_cast<double>(sb.st_birthtimespec.tv_sec) * 1000.0 + static_cast<double>(sb.st_birthtimespec.tv_nsec) / 1e6;
-#else
-    st.mtime_ms = static_cast<double>(sb.st_mtim.tv_sec) * 1000.0 + static_cast<double>(sb.st_mtim.tv_nsec) / 1e6;
-    double birth = 0;
-#if defined(__linux__) && defined(STATX_BTIME)
-    struct statx sx{};
-    if (::statx(AT_FDCWD, path.c_str(), 0, STATX_BTIME, &sx) == 0 && (sx.stx_mask & STATX_BTIME))
-        birth = static_cast<double>(sx.stx_btime.tv_sec) * 1000.0 + static_cast<double>(sx.stx_btime.tv_nsec) / 1e6;
-#endif
-#endif
-    st.identity = std::to_string(static_cast<unsigned long long>(sb.st_dev)) + ":" +
-                  std::to_string(static_cast<unsigned long long>(sb.st_ino)) + ":" + num(birth);
-    return st;
-#endif
-}
-
-// openSync(path, "wx") + writeSync(owner) + closeSync. false when the file exists / cannot be created.
-bool create_exclusive(const std::string& path, const std::string& content) {
-#ifdef _WIN32
-    const fs::path p = platform::to_fs_path(path);
-    HANDLE h = ::CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                             CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    if (!content.empty()) {
-        DWORD written = 0;
-        ::WriteFile(h, content.data(), static_cast<DWORD>(content.size()), &written, nullptr);  // best-effort
-    }
-    ::CloseHandle(h);
-    return true;
-#else
-    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
-    if (fd < 0) return false;
-    if (!content.empty()) {
-        const ssize_t n = ::write(fd, content.data(), content.size());  // owner 記録は best-effort
-        (void)n;
-    }
-    ::close(fd);
-    return true;
-#endif
-}
-
 void unlink_quiet(const std::string& path) {
     std::error_code ec;
     fs::remove(platform::to_fs_path(path), ec);
 }
 
 // 再帰的に .jsonl を探す helper. depth で打ち止め.
-void walk_jsonl(const std::string& root, int depth, const std::function<void(const std::string&, const FileStat&)>& visit) {
+void walk_jsonl(const std::string& root, int depth, const std::function<void(const std::string&, const fsx::FileStat&)>& visit) {
     std::vector<std::pair<std::string, fs::file_type>> entries;
     {
         std::error_code ec;
@@ -267,7 +178,7 @@ void walk_jsonl(const std::string& root, int depth, const std::function<void(con
             continue;
         }
         if (type != fs::file_type::regular || !str::ends_with(name, ".jsonl")) continue;
-        const auto st = stat_path(full);
+        const auto st = fsx::stat_path(full);
         if (!st) continue;  // file vanished between readdir + stat — ignore
         visit(full, *st);
     }
@@ -497,7 +408,7 @@ std::optional<std::string> try_claim_jsonl(const std::string& jsonl_path, std::o
                                            const std::string& owner_id) {
     const double stale_ms = stale_ms_opt ? *stale_ms_opt : stale_claim_ms();
     const std::string cp = jsonl_path + ".lictor-claim";
-    if (const auto cst = stat_path(cp)) {
+    if (const auto cst = fsx::stat_path(cp)) {
         if (now_ms() - cst->mtime_ms > stale_ms) {
             // stale claim を剥がす前に旧所有者を控えてログる (誤投稿が再発した際の追跡用)。
             std::string stale_owner;
@@ -510,7 +421,7 @@ std::optional<std::string> try_claim_jsonl(const std::string& jsonl_path, std::o
             return std::nullopt;  // active claim, owned by someone else
         }
     }
-    if (!create_exclusive(cp, owner_id)) return std::nullopt;
+    if (!fsx::create_exclusive(cp, owner_id)) return std::nullopt;
     claim_dbg("claim acquired path=" + jsonl_path + " owner=" + (owner_id.empty() ? "?" : owner_id));
     return cp;
 }
@@ -836,7 +747,7 @@ public:
         std::optional<std::string> first;
     };
 
-    CandidateMeta read_candidate_meta(const std::string& path, const std::optional<FileStat>& st) {
+    CandidateMeta read_candidate_meta(const std::string& path, const std::optional<fsx::FileStat>& st) {
         const auto& accepts = opts.provider.transcript_meta_accepts;
         const auto first = read_transcript_first_line(path);
         if (!accepts) return {true, first};
@@ -872,7 +783,7 @@ public:
             const auto real = fsx::real_path(path);
             if (!real_dir || !real) return std::nullopt;
             const std::string rel = node_path::native::relative(platform::current_dir(), *real_dir, *real);
-            const auto st = stat_path(*real);
+            const auto st = fsx::stat_path(*real);
             if (!st) return std::nullopt;
             if (!st->is_file) return std::nullopt;
             if (!str::ends_with(*real, ".jsonl")) return std::nullopt;
@@ -922,7 +833,7 @@ public:
             double mtime = 0;
         };
         std::vector<C> candidates;
-        walk_jsonl(*dir, MAX_DISCOVERY_DEPTH, [&](const std::string& p, const FileStat& st) {
+        walk_jsonl(*dir, MAX_DISCOVERY_DEPTH, [&](const std::string& p, const fsx::FileStat& st) {
             if (!resumed() && st.mtime_ms < started_at - 5'000) return;
             const auto file_sid = session_id_from_transcript_path(p);
             if (opts.provider.name == "grok" && !truthy_str(file_sid)) return;
@@ -1144,7 +1055,7 @@ public:
             last_claim_refresh_at = now;
         }
         const std::string path = *jsonl_path;
-        const auto st = stat_path(path);
+        const auto st = fsx::stat_path(path);
         if (!st) return;  // file went away
         const bool replaced = file_identity && *file_identity != st->identity;
         file_identity = st->identity;

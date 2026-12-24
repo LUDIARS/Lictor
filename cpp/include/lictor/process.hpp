@@ -96,6 +96,8 @@ int self_pid();
 int parent_pid();
 // Absolute path of this executable (process.execPath).
 std::string self_exe();
+// The name of RunResult::signal / on_exit's signal ("SIGTERM"); the number when it has none.
+std::string signal_name(int sig);
 
 // Resolve a command on PATH the way a shell would (PATHEXT on Windows).
 std::optional<std::string> which(const std::string& name, const Env* env = nullptr);

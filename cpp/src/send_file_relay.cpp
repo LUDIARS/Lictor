@@ -4,8 +4,6 @@
 
 #include <regex>
 
-#include "lictor/hooks.hpp"
-
 namespace lictor {
 
 namespace {
@@ -41,7 +39,43 @@ std::string names(const SendFileRelayInput& relay, const char* sep) {
     return str::join(out, sep);
 }
 
+// /[\\/]$/ , /(^|[\\/])\.\.([\\/]|$)/ , /^\/(?!\/)/ , /^[A-Za-z]:[\\/]/
+bool is_absolute_file_path(const std::string& p) {
+    auto sep = [](char c) { return c == '/' || c == '\\'; };
+    if (!p.empty() && sep(p.back())) return false;
+    for (std::size_t i = 0; i + 1 < p.size() + 0; ++i) {
+        if (p[i] == '.' && p[i + 1] == '.' && (i == 0 || sep(p[i - 1])) &&
+            (i + 2 == p.size() || sep(p[i + 2]))) {
+            return false;
+        }
+    }
+    if (p.size() >= 1 && p[0] == '/' && !(p.size() >= 2 && p[1] == '/')) return true;
+    return p.size() >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' &&
+           sep(p[2]);
+}
+
 }  // namespace
+
+std::optional<Json> extract_send_file_relay(const Json& input) {
+    if (!input.is_object() && !input.is_array()) return std::nullopt;
+    const Json* tool = input.find("tool_name");
+    if (!tool || !tool->is_string() || tool->as_string() != "SendUserFile") return std::nullopt;
+    const Json* tool_input = input.find("tool_input");
+    if (!tool_input || !(tool_input->is_object() || tool_input->is_array())) return std::nullopt;
+    const Json* files = tool_input->find("files");
+    if (!files || !files->is_array()) return std::nullopt;
+    Json paths = Json::array();
+    std::size_t count = 0;
+    for (const Json& f : files->items()) {
+        if (!f.is_string() || !is_absolute_file_path(f.as_string())) continue;
+        if (count++ < kMaxRelayFiles) paths.push_back(f);
+    }
+    if (count == 0) return std::nullopt;
+    Json relay = Json::object({{"files", paths}});
+    const Json* caption = tool_input->find("caption");
+    if (caption && caption->is_string() && !caption->as_string().empty()) relay.set("caption", *caption);
+    return relay;
+}
 
 std::optional<SendFileRelayInput> parse_send_file_relay(const Json& input) {
     const auto relay = extract_send_file_relay(input);

@@ -8,16 +8,11 @@
 #include <random>
 #include <sstream>
 
+#include "jsutil_detail.hpp"
 #include "lictor/js_json.hpp"
 #include "lictor/platform.hpp"
 #include "lictor/text.hpp"
 #include "portus/id.hpp"
-
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace lictor {
 
@@ -57,19 +52,13 @@ void append_text(const std::string& path, std::string_view data) {
 }
 
 void write_atomic(const std::string& path, std::string_view data) {
-    const std::string tmp = path + ".tmp-" + std::to_string(
-#ifdef _WIN32
-        static_cast<long>(::GetCurrentProcessId())
-#else
-        static_cast<long>(::getpid())
-#endif
-    ) + "-" + str::uuid().substr(0, 8);
-    write_text(tmp, data);
-    std::error_code ec;
-    fs::rename(to_fs_path(tmp), to_fs_path(path), ec);
-    if (ec) {
-        fs::remove(to_fs_path(tmp), ec);
-        throw std::runtime_error("rename failed: " + path);
+    const std::string tmp = path + ".tmp-" + str::uuid();
+    try {
+        detail::write_new_file_synced(tmp, data);
+        detail::replace_file(tmp, path);
+    } catch (...) {
+        remove_file(tmp);
+        throw;
     }
 }
 
@@ -138,41 +127,6 @@ std::optional<std::string> real_path(const std::string& path) {
     const auto r = fs::canonical(to_fs_path(path), ec);
     if (ec) return std::nullopt;
     return from_fs_path(r);
-}
-
-std::string tmp_dir() {
-#ifdef _WIN32
-    for (const char* k : {"TEMP", "TMP"})
-        if (auto v = platform::getenv_utf8(k); v && !v->empty()) {
-            std::string p = *v;
-            while (p.size() > 3 && (p.back() == '\\' || p.back() == '/')) p.pop_back();
-            return p;
-        }
-    return platform::getenv_utf8("SystemRoot").value_or("C:\\Windows") + "\\temp";
-#else
-    for (const char* k : {"TMPDIR", "TMP", "TEMP"})
-        if (auto v = platform::getenv_utf8(k); v && !v->empty()) {
-            std::string p = *v;
-            while (p.size() > 1 && p.back() == '/') p.pop_back();
-            return p;
-        }
-    return "/tmp";
-#endif
-}
-
-std::string hostname() {
-#ifdef _WIN32
-    wchar_t buf[256];
-    DWORD n = 256;
-    if (::GetComputerNameExW(ComputerNameDnsHostname, buf, &n)) {
-        return from_fs_path(fs::path(std::wstring(buf, n)));
-    }
-    return "localhost";
-#else
-    char buf[256] = {};
-    if (::gethostname(buf, sizeof buf - 1) == 0) return buf;
-    return "localhost";
-#endif
 }
 
 }  // namespace fsx

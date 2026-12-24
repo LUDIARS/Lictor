@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "lictor/jsutil.hpp"
+#include "lictor/platform.hpp"
 #include "lictor/process.hpp"
 
 namespace lictor::structor {
@@ -28,13 +29,7 @@ struct ExecOutput {
 using ExecFn = std::function<ExecOutput(const std::string&, const std::vector<std::string>&, int)>;
 inline constexpr int kStructorTimeoutMs = 180'000;
 
-std::optional<std::string> resolve_structor_path(const proc::Env& env, bool windows =
-#ifdef _WIN32
-    true
-#else
-    false
-#endif
-);
+std::optional<std::string> resolve_structor_path(const proc::Env& env, bool windows = platform::is_windows());
 ExecOutput exec_structor(const std::string& file, const std::vector<std::string>& args, int timeout_ms);
 StructorOutcome classify_structor_output(const ExecOutput& output);
 StructorOutcome run_structor(const std::vector<std::string>& args, const proc::Env& env, const ExecFn& exec = {},

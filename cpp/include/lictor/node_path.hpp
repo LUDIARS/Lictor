@@ -43,11 +43,7 @@ std::string js_to_lower(std::string_view s);
 // node:path as Node picks it on this platform: win32 on Windows (with the
 // per-drive cwd read from the real environment), posix elsewhere.
 namespace native {
-#ifdef _WIN32
-inline constexpr char sep = '\\';
-#else
-inline constexpr char sep = '/';
-#endif
+extern const char sep;
 bool is_absolute(std::string_view p);
 std::string normalize(std::string_view p);
 std::string join(const std::vector<std::string>& parts);

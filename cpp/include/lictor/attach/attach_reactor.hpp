@@ -5,7 +5,7 @@
 #include <string>
 
 #include "lictor/attach/attach_mailbox.hpp"
-#include "lictor/sidecar.hpp"
+#include "lictor/sidecar_context.hpp"
 
 namespace lictor::attach {
 

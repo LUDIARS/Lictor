@@ -1,8 +1,7 @@
 // Domain: bridge-attach
 #pragma once
 // src/attach/attach-mailbox.ts: the bridge-attach mailbox (one JSON file per
-// item under <attach-dir>/<claude-session-id>/inbox/). The deliver hook's own
-// copy of take_mail lives in file_hooks.cpp; both follow the same rules.
+// item under <attach-dir>/<claude-session-id>/inbox/).
 #include <cstdint>
 #include <optional>
 #include <string>

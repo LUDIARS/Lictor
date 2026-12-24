@@ -11,9 +11,6 @@
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/attach/[^/]+$"
     },
     {
-      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/file_hooks\\.(?:cpp|hpp)$"
-    },
-    {
       "pathPattern": "(^|/)tests/(?:bridge-attach)\\.test\\.ts$"
     }
   ],

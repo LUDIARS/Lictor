@@ -10,7 +10,7 @@
 #include "lictor/provider.hpp"
 #include "lictor/provider_runtime_metadata.hpp"
 #include "lictor/session_channel.hpp"
-#include "lictor/sidecar.hpp"
+#include "lictor/sidecar_context.hpp"
 
 namespace lictor {
 

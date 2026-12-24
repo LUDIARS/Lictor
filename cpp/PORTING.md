@@ -18,7 +18,7 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 - zod の schema は手書きの検査関数にする (受け付ける形・弾く形を TS と同じに)。
 - 信頼境界 (CLAUDE.md): タイトルは `osc::set_title` 経由、 pty へ書く文字列は必ずサニタイズ、
   HTTP は 127.0.0.1 のみ、 Concordia 失敗は握って縮退。
-- 置いたファイルは `CONFIGURE_DEPENDS` の glob で自動的にビルド対象に入る。 `_posix.cpp` / `_win.cpp` は OS 別。
+- 置いたファイルは `CMakeLists.txt` の `target_sources` に足す (足すまでビルドされない)。 `_posix.cpp` / `_win.cpp` は OS 別。
 - 単体のコンパイル確認 (他の担当の書きかけに影響されない):
   `c++ -std=c++23 -fsyntax-only -Wall -Wextra -Werror -I cpp/include -I /home/user/portus/cpp/include cpp/src/foo.cpp`
 - テストは全部移し終えてから。 ここでは書かない。
@@ -37,7 +37,7 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 | `src/ask-json.ts` | 195 | `cpp/src/ask_json.cpp` | 済 |
 | `src/ask-marker-activation.ts` | 69 | `cpp/src/ask_marker_activation.cpp` | 済 |
 | `src/ask-marker.ts` | 220 | `cpp/src/ask_marker.cpp` | 済 |
-| `src/ask-question-hook.ts` | 140 | `cpp/src/hooks.cpp` | 済 |
+| `src/ask-question-hook.ts` | 140 | `cpp/src/ask_question_hook.cpp` | 済 |
 | `src/ask-question-relay.ts` | 342 | `cpp/src/ask_question_relay.cpp` | 済 |
 | `src/attach/attach-args.ts` | 53 | `cpp/src/attach/attach_args.cpp` | 済 |
 | `src/attach/attach-delivery.ts` | 42 | `cpp/src/attach/attach_delivery.cpp` | 済 |
@@ -48,7 +48,7 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 | `src/attach/attach-reactor.ts` | 39 | `cpp/src/attach/attach_reactor.cpp` | 済 |
 | `src/attach/attach-registry.ts` | 114 | `cpp/src/attach/attach_registry.cpp` | 済 |
 | `src/attach/attach-runtime.ts` | 103 | `cpp/src/attach/attach_runtime.cpp` | 済 |
-| `src/attach/deliver-hook.ts` | 72 | `cpp/src/file_hooks.cpp` | 済 |
+| `src/attach/deliver-hook.ts` | 72 | `cpp/src/attach/deliver_hook.cpp` | 済 |
 | `src/attach/run-attached.ts` | 174 | `cpp/src/attach/run_attached.cpp` | 済 |
 | `src/auto-title.ts` | 57 | `cpp/src/auto_title.cpp` | 済 |
 | `src/chat-input.ts` | 46 | `cpp/src/chat_input.cpp` | 済 |
@@ -114,7 +114,7 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 | `src/local-agent/transcript.ts` | 101 | `cpp/src/local_agent/transcript.cpp` | 済 |
 | `src/memory-loader.ts` | 100 | `cpp/src/memory_loader.cpp` | 済 |
 | `src/meta.ts` | 52 | `cpp/src/meta.cpp` | 済 |
-| `src/notification-hook.ts` | 77 | `cpp/src/hooks.cpp` | 済 |
+| `src/notification-hook.ts` | 77 | `cpp/src/notification_hook.cpp` | 済 |
 | `src/osc.ts` | 42 | `cpp/src/osc.cpp` | 済 |
 | `src/pending-question-gate.ts` | 196 | `cpp/src/pending_question_gate.cpp` | 済 |
 | `src/pending-stat-instructions.ts` | 34 | `cpp/src/pending_stat_instructions.cpp` | 済 |
@@ -123,7 +123,7 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 | `src/permission-audit-report.ts` | 152 | `cpp/src/permission_audit_report.cpp` | 済 |
 | `src/permission-audit.ts` | 102 | `cpp/src/permission_audit.cpp` | 済 |
 | `src/permission-evasion.ts` | 39 | `cpp/src/permission_evasion.cpp` | 済 |
-| `src/permission-hook.ts` | 107 | `cpp/src/hooks.cpp` | 済 |
+| `src/permission-hook.ts` | 107 | `cpp/src/permission_hook.cpp` | 済 |
 | `src/permission-log.ts` | 33 | `cpp/src/permission_log.cpp` | 済 |
 | `src/permission-notify.ts` | 38 | `cpp/src/permission_notify.cpp` | 済 |
 | `src/permission-pending.ts` | 86 | `cpp/src/permission_pending.cpp` | 済 |
@@ -137,7 +137,7 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 | `src/repo-origin.ts` | 53 | `cpp/src/repo_origin.cpp` | 済 |
 | `src/report-append-error.ts` | 20 | `cpp/src/report_append_error.cpp` | 済 |
 | `src/runtime-model-effort.ts` | 76 | `cpp/src/runtime_model_effort.cpp` | 済 |
-| `src/send-file-hook.ts` | 81 | `cpp/src/hooks.cpp` | 済 |
+| `src/send-file-hook.ts` | 81 | `cpp/src/send_file_hook.cpp` | 済 |
 | `src/send-file-relay.ts` | 93 | `cpp/src/send_file_relay.cpp` | 済 |
 | `src/session-archive.ts` | 137 | `cpp/src/session_archive.cpp` | 済 |
 | `src/session-channel.ts` | 42 | `cpp/src/session_channel.cpp` | 済 |
@@ -145,7 +145,7 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 | `src/session-dir.ts` | 93 | `cpp/src/session_dir.cpp` | 済 |
 | `src/session-end-skill.ts` | 106 | `cpp/src/session_end_skill.cpp` | 済 |
 | `src/session-event-relay.ts` | 187 | `cpp/src/session_event_relay.cpp` | 済 |
-| `src/session-id-hook.ts` | 99 | `cpp/src/file_hooks.cpp` | 済 |
+| `src/session-id-hook.ts` | 99 | `cpp/src/session_id_hook.cpp` | 済 |
 | `src/session-identity-env.ts` | 39 | `cpp/src/session_identity_env.cpp` | 済 |
 | `src/session-shutdown.ts` | 141 | `cpp/src/session_shutdown.cpp` | 済 |
 | `src/session-state-authority.ts` | 24 | `cpp/src/session_state_authority.cpp` | 済 |

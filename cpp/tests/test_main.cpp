@@ -10,10 +10,14 @@
 #include <string>
 #include <utility>
 
+#include "lictor/fs_stat.hpp"
 #include "lictor/js_json.hpp"
+#include "lictor/jsutil.hpp"
 #include "lictor/node_path.hpp"
 #include "lictor/numeric.hpp"
 #include "lictor/osc.hpp"
+#include "lictor/platform.hpp"
+#include "lictor/process.hpp"
 #include "lictor/rt.hpp"
 #include "lictor/sidecar.hpp"
 #include "lictor/terminal.hpp"
@@ -206,6 +210,52 @@ void number_conversions() {
           "parse_iso_ms rejects an offset with other characters");
 }
 
+void file_helpers() {
+    namespace fsx = lictor::fsx;
+    namespace np = lictor::node_path::native;
+    const std::string dir = np::join({fsx::tmp_dir(), "lictor-tests 日本語-" + lictor::str::uuid()});
+    fsx::mkdirp(dir);
+    const std::string file = np::join({dir, "状態.txt"});
+
+    fsx::write_atomic(file, "first");
+    fsx::write_atomic(file, "二回目");
+    check(fsx::read_text(file) == "二回目", "write_atomic replaces the content");
+    check(fsx::list_dir(dir).size() == 1, "write_atomic leaves no temp file");
+    // A directory cannot be replaced by a file: the call fails and nothing is left behind.
+    const std::string sub = np::join({dir, "sub"});
+    fsx::mkdirp(np::join({sub, "child"}));
+    bool threw = false;
+    try {
+        fsx::write_atomic(sub, "x");
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    check(threw && fsx::is_dir(sub) && fsx::list_dir(dir).size() == 2, "a failed write_atomic keeps the target");
+
+    const std::string lock = np::join({dir, "claim.lock"});
+    check(fsx::create_exclusive(lock, "me") && !fsx::create_exclusive(lock, "you"), "create_exclusive succeeds once");
+    check(fsx::read_text(lock) == "me", "create_exclusive keeps the first owner");
+
+    const auto st = fsx::stat_path(file);
+    check(st && st->is_file && !st->is_dir && st->size == 9 && st->identity == fsx::stat_path(file)->identity,
+          "stat_path reads size and a stable identity");
+    check(!fsx::stat_path(np::join({dir, "missing"})), "stat_path of a missing file is empty");
+    const auto ls = fsx::lstat_file(file);
+    check(ls && ls->is_file && !ls->ino.empty() && !fsx::lstat_file(np::join({dir, "missing"})), "lstat_file");
+    fsx::remove_all(dir);
+}
+
+void process_helpers() {
+    namespace proc = lictor::proc;
+    const bool win = lictor::platform::is_windows();
+    check(proc::signal_name(15) == "SIGTERM" && proc::signal_name(12345) == "12345", "signal_name");
+    check(proc::which(win ? "cmd" : "sh").has_value(), "which finds the shell on PATH");
+    check(!proc::which("lictor-no-such-command"), "which returns nothing for an unknown command");
+    const auto r = win ? proc::run("cmd", {"/d", "/c", "echo", "ok"}) : proc::run("sh", {"-c", "echo ok"});
+    check(r.status == 0 && lictor::str::trim(r.out) == "ok", "run captures stdout");
+    check(proc::run("lictor-no-such-command", {}).error.has_value(), "run reports ENOENT as an error");
+}
+
 void sidecar_routes() {
     std::mutex mu;
     std::string typed;
@@ -287,6 +337,8 @@ int main(int argc, char** argv) {
     parity_cases(argv[1]);
     node_cases(argv[2]);
     number_conversions();
+    file_helpers();
+    process_helpers();
     sidecar_routes();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

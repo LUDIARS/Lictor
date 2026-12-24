@@ -142,7 +142,7 @@ TS・C++・テスト・Augur の契約 (`src/contracts/`) のどれも、 1 フ�
 |---|---|
 | infrastructure | C++ 版の土台 (`native-runtime`) と契約ランタイム |
 | domain-logic | 各ドメインの処理 |
-| application | 起動口と組み立て (`cli` / `main`、 `client`、 `sidecar`、 `wrap`、 `run_attached`、 hook の入口) |
+| application | 起動口と組み立て (`cli` / `main`、 `client`、 `sidecar`、 `wrap`、 `run_attached`) |
 | shared | テストと開発用の script (どの層にも触れてよい) |
 
 `anatomia domain-review --by-layer` が挙げる違反には、 同じ名前の関数 (`get`、 `ok`、 `resolve` など) を取り違えた
@@ -158,7 +158,6 @@ C++ のファイルは、 移植元の TS ファイルと同じドメインに�
 - **structor-worktree**: worktree 操作を Structor に任せる経路 (`src/structor/`、 `cpp/src/structor/`)。
 - **native-runtime**: TS に対応するファイルがない、 C++ 版だけの土台 (js lock、 path、 JSON、 子プロセス、 HTTP、 pty など)。
 
-複数の TS ファイルをまとめた C++ のファイルは、 主な責務の側に入れている。
-
-- `cpp/src/hooks.cpp` は permission-governance。 質問の hook (ask-marker-relay) と、 ファイル送信の hook (session-artifact-relay) も含む。
-- `cpp/src/file_hooks.cpp` は bridge-attach。 SessionStart の hook (session-coordination) も含む。
+- OS ごとの処理は `<name>_win.cpp` / `<name>_posix.cpp` に分け、 できるだけ native-runtime に置く。
+- 短命の hook は TS と同じく 1 つずつのファイルにする。 共通の「標準入力を読み、 sidecar へ 1 回送る」処理だけを
+  `cpp/src/hook_post.cpp` (session-coordination) に置く。

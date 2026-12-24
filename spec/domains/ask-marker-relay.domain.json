@@ -11,7 +11,7 @@
       "pathPattern": "(^|/)tests/(?:ask-[a-z0-9-]+|answer-code|pending-question-gate|task-inquiry)\\.test\\.ts$"
     },
     {
-      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:answer_code|ask_json|ask_marker|ask_marker_activation|ask_question_relay|pending_question_gate|task_inquiry)\\.(?:cpp|hpp)$"
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:answer_code|ask_json|ask_marker|ask_marker_activation|ask_question_hook|ask_question_relay|pending_question_gate|task_inquiry)\\.(?:cpp|hpp)$"
     }
   ],
   "cardTemplate": "Summarise the ask-marker-relay domain: marker detection is a capability independent of provider steering injection, and a question never disappears silently.",

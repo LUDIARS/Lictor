@@ -677,6 +677,7 @@ std::string relative(const std::string& cwd, const std::string& from_in, const s
 
 namespace native {
 #ifdef _WIN32
+const char sep = '\\';
 namespace {
 std::string drive_cwd(const std::string& key) { return platform::getenv_utf8(key).value_or(""); }
 }  // namespace
@@ -691,6 +692,7 @@ std::string relative(const std::string& cwd, const std::string& from, const std:
     return win32::relative(cwd, from, to, drive_cwd);
 }
 #else
+const char sep = '/';
 bool is_absolute(std::string_view p) { return node_path::is_absolute(p); }
 std::string normalize(std::string_view p) { return node_path::normalize(p); }
 std::string join(const std::vector<std::string>& parts) { return node_path::join(parts); }

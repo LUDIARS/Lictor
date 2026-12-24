@@ -56,7 +56,7 @@ bool archive_transcript(const std::optional<std::string>& transcript_path, const
     const auto source = fsx::read_bytes(*transcript_path);
     if (!source) throw std::runtime_error("EACCES: permission denied, open '" + *transcript_path + "'");
     const CompressedTranscript result = compress_transcript_for_archive(*source);
-    fsx::write_text(np::join({archive_dir, "transcript.jsonl.gz"}), result.data);
+    fsx::write_atomic(np::join({archive_dir, "transcript.jsonl.gz"}), result.data);
     return result.truncated;
 }
 
@@ -100,7 +100,7 @@ SessionArchiveResult archive_session_log(const SessionArchiveOptions& options) {
         {"reason", options.reason},
         {"truncated", truncated},
     });
-    fsx::write_text(np::join({archive_dir, "meta.json"}), js::stringify(meta, 2) + "\n");
+    fsx::write_atomic(np::join({archive_dir, "meta.json"}), js::stringify(meta, 2) + "\n");
     return {archive_dir, truncated};
 }
 
