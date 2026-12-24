@@ -14,7 +14,7 @@
       "pathPattern": "(^|/)src/permission-[a-z-]+\\.ts$"
     },
     {
-      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:hooks|permission_answer|permission_audit|permission_audit_report|permission_evasion|permission_log|permission_notify|permission_pending|permission_rules|permission_runtime)\\.(?:cpp|hpp)$"
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:notification_hook|permission_hook|permission_answer|permission_audit|permission_audit_report|permission_evasion|permission_log|permission_notify|permission_pending|permission_rules|permission_runtime)\\.(?:cpp|hpp)$"
     }
   ],
   "cardTemplate": "Summarise the permission-governance domain: PreToolUse never decides (Claude Code stays authoritative in every permission mode), coordinator cards are raised only from permission-waiting Notifications and answered by bounded-lifetime fixed keystrokes, and the audit trail records what ran without a human plus which settings rule allowed it.",

@@ -25,7 +25,8 @@ std::optional<std::string> read_bytes(const std::string& path);
 void write_text(const std::string& path, std::string_view data);
 // appendFileSync; throws on failure.
 void append_text(const std::string& path, std::string_view data);
-// Write to a temp file in the same directory and rename over the target.
+// Write to a temp file in the same directory, flush it to the disk and rename it
+// over the target, so readers see the old or the new content, never a part. Throws.
 void write_atomic(const std::string& path, std::string_view data);
 // mkdirSync(p, { recursive: true }); throws on failure.
 void mkdirp(const std::string& path);

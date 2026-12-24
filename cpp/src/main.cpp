@@ -5,16 +5,20 @@
 #include <string>
 #include <vector>
 
+#include "lictor/ask_question_hook.hpp"
 #include "lictor/attach/attach_hook.hpp"
+#include "lictor/attach/deliver_hook.hpp"
 #include "lictor/attach/run_attached.hpp"
 #include "lictor/client.hpp"
-#include "lictor/file_hooks.hpp"
-#include "lictor/hooks.hpp"
 #include "lictor/local_agent/index.hpp"
+#include "lictor/notification_hook.hpp"
 #include "lictor/permission_audit_report.hpp"
+#include "lictor/permission_hook.hpp"
 #include "lictor/platform.hpp"
 #include "lictor/provider.hpp"
 #include "lictor/rt.hpp"
+#include "lictor/send_file_hook.hpp"
+#include "lictor/session_id_hook.hpp"
 #include "lictor/version.hpp"
 #include "lictor/vestigium.hpp"
 #include "lictor/wrap.hpp"
@@ -166,17 +170,16 @@ int run_main(const std::vector<std::string>& argv) {
         const std::string sub = rest.empty() ? std::string() : rest[0];
         const std::vector<std::string> tail(rest.empty() ? rest.end() : rest.begin() + 1, rest.end());
         // Hooks never require LICTOR_PORT and always exit 0.
-        if (sub == "permission-hook" || sub == "ask-question-hook" || sub == "notification-hook" ||
-            sub == "send-file-hook") {
-            const auto code = lictor::run_hook(sub);
-            return code.value_or(0);
-        }
+        if (sub == "permission-hook") return lictor::run_permission_hook();
+        if (sub == "ask-question-hook") return lictor::run_ask_question_hook();
+        if (sub == "notification-hook") return lictor::run_notification_hook();
+        if (sub == "send-file-hook") return lictor::run_send_file_hook();
         if (sub == "permission-audit") {
             out(lictor::report_permission_audit(tail) + "\n");
             return 0;
         }
         if (sub == "attach-hook") return lictor::attach::run_attach_hook();
-        if (sub == "attach-deliver") return lictor::run_deliver_hook(tail);
+        if (sub == "attach-deliver") return lictor::attach::run_deliver_hook(tail);
         if (sub == "session-id-hook") return lictor::run_session_id_hook(tail);
         if (sub == "local-agent") {
             lictor::install_vestigium_best_effort();

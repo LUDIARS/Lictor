@@ -30,17 +30,6 @@ if(NOT TARGET portus::portus)
     add_subdirectory("${PORTUS_SOURCE_DIR}" portus EXCLUDE_FROM_ALL)
 endif()
 
-# Windows builds the hooks, the cli and the sidecar; `wrap` needs the ConPTY
-# host (Phase 2) and says so at run time.
-# Every src/**/*.cpp except the entry point; the pty host is per platform.
-file(GLOB_RECURSE LICTOR_CORE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
-list(REMOVE_ITEM LICTOR_CORE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
-if(WIN32)
-    list(FILTER LICTOR_CORE_SOURCES EXCLUDE REGEX ".*_posix\\.cpp$")
-else()
-    list(FILTER LICTOR_CORE_SOURCES EXCLUDE REGEX ".*_win\\.cpp$")
-endif()
-
 if(MSVC)
     # /utf-8: the sources hold Japanese string literals.
     set(LICTOR_WARNINGS /W4 /utf-8 /permissive- /EHsc /Zc:__cplusplus)
@@ -60,8 +49,172 @@ endif()
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/../package.json LICTOR_PACKAGE_JSON)
 string(JSON LICTOR_VERSION_FROM_PACKAGE GET "${LICTOR_PACKAGE_JSON}" version)
 
-add_library(lictor_core STATIC ${LICTOR_CORE_SOURCES})
-target_compile_definitions(lictor_core PUBLIC LICTOR_VERSION_STRING="${LICTOR_VERSION_FROM_PACKAGE}")
+add_library(lictor_core STATIC)
+# Every source is listed here: a new file is built only after it is added.
+target_sources(lictor_core PRIVATE
+    src/active_repos.cpp
+    src/agy_binding.cpp
+    src/agy_database.cpp
+    src/agy_pty.cpp
+    src/agy_steps.cpp
+    src/agy_transcript.cpp
+    src/agy_turns.cpp
+    src/agy_wire.cpp
+    src/answer_code.cpp
+    src/ask_json.cpp
+    src/ask_marker.cpp
+    src/ask_marker_activation.cpp
+    src/ask_question_hook.cpp
+    src/ask_question_relay.cpp
+    src/attach/attach_args.cpp
+    src/attach/attach_delivery.cpp
+    src/attach/attach_hook.cpp
+    src/attach/attach_mailbox.cpp
+    src/attach/attach_policy.cpp
+    src/attach/attach_port.cpp
+    src/attach/attach_reactor.cpp
+    src/attach/attach_registry.cpp
+    src/attach/attach_runtime.cpp
+    src/attach/deliver_hook.cpp
+    src/attach/run_attached.cpp
+    src/auto_title.cpp
+    src/chat_input.cpp
+    src/claude_json.cpp
+    src/claude_session_launch.cpp
+    src/client.cpp
+    src/codex_app_server_client.cpp
+    src/codex_app_server_session.cpp
+    src/codex_config_file.cpp
+    src/codex_event_frames.cpp
+    src/codex_launch_policy.cpp
+    src/codex_resume_binding.cpp
+    src/codex_session_bootstrap.cpp
+    src/codex_transcript_successor.cpp
+    src/collaboration_transport.cpp
+    src/concordia.cpp
+    src/concordia_session.cpp
+    src/concordia_types.cpp
+    src/conflict_watcher.cpp
+    src/contracts/contract_runtime.cpp
+    src/cost_one_shot.cpp
+    src/delegation_inject.cpp
+    src/event_reactor.cpp
+    src/exit_deadline.cpp
+    src/fs_rpc.cpp
+    src/graceful_exit.cpp
+    src/grok_transcript_frames.cpp
+    src/grok_transcript_pin.cpp
+    src/grok_turn_frames.cpp
+    src/harness_hook.cpp
+    src/hook_post.cpp
+    src/http.cpp
+    src/implementation_bind.cpp
+    src/initial_prompt.cpp
+    src/initial_prompt_echo.cpp
+    src/inject_origin.cpp
+    src/inject_report.cpp
+    src/js_date.cpp
+    src/js_json.cpp
+    src/jsutil.cpp
+    src/lictor_command.cpp
+    src/live_state.cpp
+    src/local_agent/compaction.cpp
+    src/local_agent/config.cpp
+    src/local_agent/hooks.cpp
+    src/local_agent/index.cpp
+    src/local_agent/ollama.cpp
+    src/local_agent/repl.cpp
+    src/local_agent/transcript.cpp
+    src/memory_loader.cpp
+    src/meta.cpp
+    src/node_path.cpp
+    src/notification_hook.cpp
+    src/osc.cpp
+    src/pending_question_gate.cpp
+    src/pending_stat_instructions.cpp
+    src/pending_tasks.cpp
+    src/permission_answer.cpp
+    src/permission_audit.cpp
+    src/permission_audit_report.cpp
+    src/permission_evasion.cpp
+    src/permission_hook.cpp
+    src/permission_log.cpp
+    src/permission_notify.cpp
+    src/permission_pending.cpp
+    src/permission_rules.cpp
+    src/permission_runtime.cpp
+    src/platform.cpp
+    src/pr_submit.cpp
+    src/process.cpp
+    src/process_tree.cpp
+    src/provider.cpp
+    src/provider_runtime_metadata.cpp
+    src/pty.cpp
+    src/repo_origin.cpp
+    src/report_append_error.cpp
+    src/rt.cpp
+    src/runtime_model_effort.cpp
+    src/send_file_hook.cpp
+    src/send_file_relay.cpp
+    src/session_archive.cpp
+    src/session_channel.cpp
+    src/session_collaboration.cpp
+    src/session_dir.cpp
+    src/session_end_skill.cpp
+    src/session_event_relay.cpp
+    src/session_id_hook.cpp
+    src/session_identity_env.cpp
+    src/session_shutdown.cpp
+    src/session_state_authority.cpp
+    src/session_state_skill.cpp
+    src/session_store.cpp
+    src/sidecar.cpp
+    src/skill_injector.cpp
+    src/spawn_context.cpp
+    src/startup_inject_gate.cpp
+    src/stat.cpp
+    src/structor/structor_runner.cpp
+    src/structor/worktree_request.cpp
+    src/submit_watchdog.cpp
+    src/task_inquiry.cpp
+    src/task_relay.cpp
+    src/task_set_args.cpp
+    src/task_set_repo.cpp
+    src/terminal.cpp
+    src/text.cpp
+    src/transcript_path_report.cpp
+    src/transcript_sink.cpp
+    src/transcript_tail.cpp
+    src/user_activity.cpp
+    src/version.cpp
+    src/vestigium.cpp
+    src/working_target_relay.cpp
+    src/workspace_trust_seed.cpp
+    src/wrap.cpp
+)
+# <name>_win.cpp / <name>_posix.cpp hold the per-platform half of a source.
+if(WIN32)
+    target_sources(lictor_core PRIVATE
+        src/fs_stat_win.cpp
+        src/jsutil_win.cpp
+        src/platform_win.cpp
+        src/process_win.cpp
+        src/pty_win.cpp
+        src/signals_win.cpp
+        src/win_text_win.cpp
+    )
+else()
+    target_sources(lictor_core PRIVATE
+        src/fs_stat_posix.cpp
+        src/jsutil_posix.cpp
+        src/platform_posix.cpp
+        src/process_posix.cpp
+        src/pty_posix.cpp
+        src/signals_posix.cpp
+    )
+endif()
+# Used by src/version.cpp only.
+target_compile_definitions(lictor_core PRIVATE LICTOR_VERSION_STRING="${LICTOR_VERSION_FROM_PACKAGE}")
 target_include_directories(lictor_core PUBLIC include)
 target_link_libraries(lictor_core PUBLIC portus::portus)
 if(WIN32)
@@ -77,11 +230,8 @@ endif()
 
 # Third-party libraries, one file each under cmake/deps/ (FetchContent with a
 # pinned URL and hash). Each file links its library into lictor_core.
-file(GLOB LICTOR_DEP_MODULES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cmake/deps/*.cmake)
-list(SORT LICTOR_DEP_MODULES)
-foreach(dep IN LISTS LICTOR_DEP_MODULES)
-    include(${dep})
-endforeach()
+include(cmake/deps/miniz.cmake)
+include(cmake/deps/sqlite.cmake)
 
 add_executable(lictor-cpp src/main.cpp)
 target_link_libraries(lictor-cpp PRIVATE lictor_core)

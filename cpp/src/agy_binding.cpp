@@ -9,21 +9,11 @@
 #include <stdexcept>
 
 #include "lictor/contracts/contract_runtime.hpp"
+#include "lictor/fs_stat.hpp"
 #include "lictor/jsutil.hpp"
 #include "lictor/node_path.hpp"
 #include "lictor/platform.hpp"
 #include "lictor/text.hpp"
-
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <cerrno>
-#ifdef __linux__
-#include <sys/sysmacros.h>
-#endif
-#endif
 
 namespace lictor {
 
@@ -86,72 +76,6 @@ std::vector<std::string> mapped_ids(const std::string& root, const std::string& 
     return ids;
 }
 
-struct LStat {
-    bool is_file = false;
-    std::string dev;
-    std::string ino;
-    long long birth_sec = 0;
-    long long birth_nsec = 0;
-};
-
-// lstatSync(path, { bigint: true, throwIfNoEntry: false }); nullopt for ENOENT.
-std::optional<LStat> lstat_file(const std::string& path) {
-    LStat st;
-#ifdef _WIN32
-    const std::wstring wide = platform::to_fs_path(path).wstring();
-    const DWORD attrs = GetFileAttributesW(wide.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES) {
-        const DWORD err = GetLastError();
-        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) return std::nullopt;
-        throw std::runtime_error("lstat failed: " + path);
-    }
-    HANDLE h = CreateFileW(wide.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                           nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (h == INVALID_HANDLE_VALUE) throw std::runtime_error("lstat failed: " + path);
-    BY_HANDLE_FILE_INFORMATION info{};
-    const BOOL ok = GetFileInformationByHandle(h, &info);
-    CloseHandle(h);
-    if (!ok) throw std::runtime_error("lstat failed: " + path);
-    st.is_file = (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
-    st.dev = std::to_string(static_cast<unsigned long long>(info.dwVolumeSerialNumber));
-    st.ino = std::to_string((static_cast<unsigned long long>(info.nFileIndexHigh) << 32) | info.nFileIndexLow);
-    const long long ticks = static_cast<long long>((static_cast<unsigned long long>(info.ftCreationTime.dwHighDateTime) << 32) |
-                                                   info.ftCreationTime.dwLowDateTime) -
-                            116444736000000000LL;
-    st.birth_sec = ticks / 10000000LL;
-    st.birth_nsec = (ticks % 10000000LL) * 100;
-    if (st.birth_nsec < 0) {
-        st.birth_sec -= 1;
-        st.birth_nsec += 1000000000LL;
-    }
-#elif defined(__linux__)
-    struct statx sx{};
-    if (statx(AT_FDCWD, path.c_str(), AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS | STATX_BTIME, &sx) != 0) {
-        if (errno == ENOENT) return std::nullopt;
-        throw std::runtime_error("lstat failed: " + path);
-    }
-    st.is_file = S_ISREG(sx.stx_mode);
-    st.dev = std::to_string(static_cast<unsigned long long>(makedev(sx.stx_dev_major, sx.stx_dev_minor)));
-    st.ino = std::to_string(static_cast<unsigned long long>(sx.stx_ino));
-    st.birth_sec = sx.stx_btime.tv_sec;
-    st.birth_nsec = sx.stx_btime.tv_nsec;
-#else
-    struct stat sb{};
-    if (::lstat(path.c_str(), &sb) != 0) {
-        if (errno == ENOENT) return std::nullopt;
-        throw std::runtime_error("lstat failed: " + path);
-    }
-    st.is_file = S_ISREG(sb.st_mode);
-    st.dev = std::to_string(static_cast<unsigned long long>(sb.st_dev));
-    st.ino = std::to_string(static_cast<unsigned long long>(sb.st_ino));
-#ifdef __APPLE__
-    st.birth_sec = sb.st_birthtimespec.tv_sec;
-    st.birth_nsec = sb.st_birthtimespec.tv_nsec;
-#endif
-#endif
-    return st;
-}
-
 // s.slice(-n) counted in UTF-16 units (s is valid UTF-8 after a lossy decode).
 std::string slice_last_units(const std::string& s, std::size_t n) {
     const std::u32string cps = decode_utf8_lossy(s);
@@ -196,14 +120,14 @@ std::optional<AgyConversation> bind_agy_conversation(const std::string& root, co
     if (!lock || !select_agy_conversation(mapped_ids(root, cwd), logged_id, lock->created_at, spawned_at))
         return std::nullopt;
     const std::string path = node_path::native::join({root, "conversations", *logged_id + ".db"});
-    const auto st = lstat_file(path);
+    const auto st = fsx::lstat_file(path);
     if (!st) throw std::runtime_error("ENOENT: no such file or directory, lstat '" + path + "'");
     if (!st->is_file) return std::nullopt;
     return AgyConversation{*logged_id, path, lock->identity};
 }
 
 std::optional<AgyPresence> read_presence(const std::string& root, const std::string& id) {
-    const auto st = lstat_file(node_path::native::join({root, "presence", id + ".lock"}));
+    const auto st = fsx::lstat_file(node_path::native::join({root, "presence", id + ".lock"}));
     if (!st || !st->is_file) return std::nullopt;
     const long long birth_ns = st->birth_sec * 1000000000LL + st->birth_nsec;
     const long long birth_ms = st->birth_sec * 1000LL + st->birth_nsec / 1000000LL;

@@ -1,8 +1,8 @@
 // Domain: session-artifact-relay
 #pragma once
 // src/send-file-relay.ts: relaying SendUserFile to Discord (pure logic).
-// extractSendFileRelay itself lives in hooks.hpp (extract_send_file_relay,
-// returning the JSON body); parse_send_file_relay is the typed form of it.
+// extract_send_file_relay returns the JSON body the hook posts;
+// parse_send_file_relay is the typed form of it.
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,7 +19,9 @@ struct SendFileRelayInput {
     std::optional<std::string> caption;
 };
 
-// extractSendFileRelay(input) as a struct (nullopt: do not relay).
+// extractSendFileRelay: {files, caption?} (nullopt: do not relay).
+std::optional<Json> extract_send_file_relay(const Json& input);
+// The same as a struct (nullopt: do not relay).
 std::optional<SendFileRelayInput> parse_send_file_relay(const Json& input);
 std::string build_send_file_text(const SendFileRelayInput& relay);
 std::string build_send_file_fallback_text(const SendFileRelayInput& relay, const std::string& reason);

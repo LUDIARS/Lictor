@@ -3,7 +3,7 @@
 // src/live-state.ts: periodic session state reflection (stat / active repo / branch / pending tasks / conflicts / title).
 #include <string>
 
-#include "lictor/sidecar.hpp"
+#include "lictor/sidecar_context.hpp"
 #include "lictor/skill_injector.hpp"
 #include "lictor/stat.hpp"
 
