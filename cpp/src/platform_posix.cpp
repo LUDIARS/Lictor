@@ -16,6 +16,8 @@ namespace fs = std::filesystem;
 
 bool is_windows() { return false; }
 
+void unsetenv_utf8(const std::string& key) { ::unsetenv(key.c_str()); }
+
 std::optional<std::string> getenv_utf8(const std::string& key) {
     const char* v = std::getenv(key.c_str());
     return v ? std::optional<std::string>(v) : std::nullopt;

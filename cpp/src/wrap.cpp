@@ -57,6 +57,7 @@
 #include "lictor/session_collaboration.hpp"
 #include "lictor/session_end_skill.hpp"
 #include "lictor/session_identity_env.hpp"
+#include "lictor/session_secret.hpp"
 #include "lictor/session_shutdown.hpp"
 #include "lictor/session_store.hpp"
 #include "lictor/sidecar.hpp"
@@ -363,10 +364,13 @@ void erase_open_marker(WrapState& s, long long qid) {
 
 }  // namespace
 
-void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& provider_in) {
+void run_wrapped(std::span<const std::string> args, const ProviderConfig& provider_in) {
     const auto provider_ptr = std::make_shared<const ProviderConfig>(provider_in);
     const ProviderConfig& provider = *provider_ptr;
     const auto S = std::make_shared<WrapState>();
+    // Before anything reads the environment or starts a child: no wrapped AI may inherit the stamp.
+    ConcordiaRegistrationExtras registration;
+    registration.owner_stamp = take_owner_stamp_from_process();
     const proc::Env process_env = proc::current_env();
 
     console::enable_vt_output();
@@ -376,7 +380,7 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
     const auto runtime_metadata = provider_runtime_metadata(provider.name, args);
 
     // Concordia registration — best-effort.
-    const auto concordia = try_register_concordia(base_meta, provider, runtime_metadata);
+    const auto concordia = try_register_concordia(base_meta, provider, runtime_metadata, registration);
     if (concordia) {
         base_meta.session_id = concordia->id;
         base_meta.persona = concordia->persona;
@@ -513,7 +517,7 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
     ip_in.env = process_env;
     ip_in.provider = &provider;
     if (session_store && session_store->add_session_dir && injector) ip_in.session_dir = injector->session_dir();
-    ip_in.user_args = args;
+    ip_in.user_args.assign(args.begin(), args.end());
     const InitialPromptPlan initial_prompt = plan_initial_prompt(ip_in);
     if (initial_prompt.kind == InitialPromptPlanKind::Argument) {
         S->saw_session_turn = true;
@@ -674,7 +678,9 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
             run_id = str::trim(*r);
         const std::string cid = concordia->id;
         const auto collaboration = std::make_shared<SessionCollaboration>(
-            cid, run_id, create_collaboration_transport(concordia->client->cfg.base_url),
+            cid, run_id,
+            create_collaboration_transport(concordia->client->cfg.base_url, {},
+                                           [client = concordia->client] { return client->session_auth_headers(); }),
             [dispatch, cid](const std::string& text) {
                 Json ev = Json::object();
                 ev.set("type", Json("session.inject"));
@@ -748,8 +754,9 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
         e["LICTOR_PID"] = std::to_string(proc::self_pid());
         e["LICTOR_SESSION_START"] = meta.start_iso;
         e["LICTOR_PROVIDER"] = provider.name;
-        env = pin_session_identity_env(strip_child_session_env(e, provider),
-                                       concordia ? std::optional<std::string>(concordia->id) : std::nullopt);
+        env = strip_owner_stamp_env(
+            pin_session_identity_env(strip_child_session_env(e, provider),
+                                     concordia ? std::optional<std::string>(concordia->id) : std::nullopt));
     }
     env.erase(kInitialPromptEnv);
     if (concordia) {
@@ -867,6 +874,7 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
         co.env = env;
         if (concordia) {
             co.concordia_base_url = concordia->client->cfg.base_url;
+            co.concordia_headers = [client = concordia->client] { return client->session_auth_headers(); };
             co.lictor_session_id = concordia->id;
         } else {
             co.sink = std::make_shared<VolatileTranscriptSink>();
@@ -1043,6 +1051,7 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
         to.cwd = meta.cwd;
         to.session_id = concordia->id;
         to.concordia_base_url = concordia_base_url;
+        to.concordia_headers = [client = concordia->client] { return client->session_auth_headers(); };
         to.provider = provider;
         to.agy_launch = S->agy_launch;
         to.expected_codex_thread_id = expected_codex_thread_id;
@@ -1096,7 +1105,8 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
         };
         {
             const std::string id = concordia->id;
-            to.on_user_reply = [S, pending_question_gate, concordia_base_url, id](const std::string& text) {
+            to.on_user_reply = [S, pending_question_gate, concordia_base_url, id,
+                                client = concordia->client](const std::string& text) {
                 if (S->open_marker_questions.empty() || str::trim(text).empty()) return;
                 const auto entry = S->open_marker_questions.back();
                 const long long qid = entry.first;
@@ -1107,12 +1117,12 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
                 S->locally_answered_marker_question_ids.insert(qid);
                 pending_question_gate->resolve_question(marker_gate_id(qid));
                 const AnswerQuestionBody b = *body;
-                rt::spawn([S, concordia_base_url, id, b, qid] {
-                    const bool ok = post_answer_question(concordia_base_url, id, b);
+                rt::spawn([S, concordia_base_url, id, b, qid, auth = client->session_auth_headers()] {
+                    const bool ok = post_answer_question(concordia_base_url, id, b, auth);
                     if (!ok) {
                         S->locally_answered_marker_question_ids.erase(qid);
                         try {
-                            post_resolve_question(concordia_base_url, id, static_cast<double>(qid));
+                            post_resolve_question(concordia_base_url, id, static_cast<double>(qid), auth);
                         } catch (...) {
                         }
                     }

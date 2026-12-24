@@ -43,7 +43,7 @@ std::optional<std::string> handle_deliver_hook(const std::string& event, const s
     return js::stringify(*output);
 }
 
-int run_deliver_hook(const std::vector<std::string>& args) {
+int run_deliver_hook(std::span<const std::string> args) {
     try {
         bool too_large = false;
         const std::string raw = platform::read_stdin_all(kHookMaxStdin, too_large);

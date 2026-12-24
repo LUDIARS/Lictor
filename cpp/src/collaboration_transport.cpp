@@ -33,8 +33,8 @@ CollaborationRun parse_run(const Json* value) {
 
 class HttpCollaborationTransport final : public CollaborationTransport {
 public:
-    HttpCollaborationTransport(std::string base, CollaborationFetch fetch)
-        : base_(std::move(base)), fetch_(std::move(fetch)) {}
+    HttpCollaborationTransport(std::string base, CollaborationFetch fetch, http::HeaderProvider get_headers)
+        : base_(std::move(base)), fetch_(std::move(fetch)), get_headers_(std::move(get_headers)) {}
 
     CollaborationList list(const std::string& parent, const AbortFlag& signal) override {
         const Json value =
@@ -89,6 +89,7 @@ private:
         http::Request req;
         req.method = get ? "GET" : "POST";
         if (!get) req.body = js::stringify(*body);  // content-type: application/json
+        if (get_headers_) req.headers = get_headers_();
         req.timeout_ms = 8'000;
         http::Response response;
         try {
@@ -116,6 +117,7 @@ private:
 
     std::string base_;
     CollaborationFetch fetch_;
+    http::HeaderProvider get_headers_;
 };
 
 }  // namespace
@@ -130,8 +132,10 @@ Json collaboration_run_json(const CollaborationRun& run) {
 }
 
 std::shared_ptr<CollaborationTransport> create_collaboration_transport(std::string base_url,
-                                                                        CollaborationFetch fetch_fn) {
-    return std::make_shared<HttpCollaborationTransport>(std::move(base_url), std::move(fetch_fn));
+                                                                        CollaborationFetch fetch_fn,
+                                                                        http::HeaderProvider get_headers) {
+    return std::make_shared<HttpCollaborationTransport>(std::move(base_url), std::move(fetch_fn),
+                                                        std::move(get_headers));
 }
 
 }  // namespace lictor

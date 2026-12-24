@@ -9,6 +9,7 @@
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <thread>
 
@@ -73,7 +74,7 @@ using win::widen;
 // node-pty windowsPtyAgent.ts argsToCommandLine (array form). Only ASCII
 // characters are special, so working on UTF-8 bytes gives the same result as
 // on the JS UTF-16 string.
-std::string args_to_command_line(const std::string& file, const std::vector<std::string>& args) {
+std::string args_to_command_line(const std::string& file, std::span<const std::string> args) {
     std::vector<std::string> argv{file};
     argv.insert(argv.end(), args.begin(), args.end());
     std::string result;
@@ -299,7 +300,7 @@ void Pty::start() {
     }).detach();
 }
 
-std::shared_ptr<Pty> spawn(const std::string& file, const std::vector<std::string>& args, const SpawnOptions& opts) {
+std::shared_ptr<Pty> spawn(const std::string& file, std::span<const std::string> args, const SpawnOptions& opts) {
     const auto& api = conpty();
     if (!api.create || !api.resize || !api.close)
         throw std::runtime_error("ConPTY is not available on this version of Windows");

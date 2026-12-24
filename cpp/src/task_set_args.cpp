@@ -19,7 +19,7 @@ const char* const kTaskSetUsage =
     "  --desc <text>      task description. It takes every remaining word, so put --repo / --branch before it.";
 
 namespace {
-TaskSetParse parse_raw(const std::vector<std::string>& args, const std::string& cwd) {
+TaskSetParse parse_raw(std::span<const std::string> args, const std::string& cwd) {
     TaskSetParse r;
     TaskSetPayload& p = r.payload;
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -49,7 +49,7 @@ TaskSetParse parse_raw(const std::vector<std::string>& args, const std::string& 
 }
 }  // namespace
 
-TaskSetParse parse_task_set_args(const std::vector<std::string>& args, const std::string& cwd) {
+TaskSetParse parse_task_set_args(std::span<const std::string> args, const std::string& cwd) {
     return contract::observe<TaskSetParse>(
         {"C-3", "fa73330d", "src/task-set-args.ts:30"}, {}, [&] { return parse_raw(args, cwd); },
         [&](const TaskSetParse& result) -> contract::Verdict {

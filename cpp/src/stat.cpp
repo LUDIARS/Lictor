@@ -1,6 +1,8 @@
 // Domain: transcript-observation
 #include "lictor/stat.hpp"
 
+#include <initializer_list>
+
 #include "lictor/concordia_types.hpp"
 #include "lictor/process.hpp"
 #include "lictor/rt.hpp"
@@ -10,7 +12,7 @@ namespace lictor {
 namespace {
 constexpr int kTimeoutMs = 5000;
 
-std::optional<std::string> git(const std::vector<std::string>& args, const std::string& cwd) {
+std::optional<std::string> git(std::initializer_list<std::string> args, const std::string& cwd) {
     try {
         proc::RunOptions o;
         o.cwd = cwd;

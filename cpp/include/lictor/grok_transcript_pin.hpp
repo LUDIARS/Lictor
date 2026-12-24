@@ -3,6 +3,7 @@
 // src/grok-transcript-pin.ts
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -18,7 +19,7 @@ struct GrokTranscriptPin {
 
 // Augur contract-wrap C-16 (observe), src/grok-transcript-pin.ts:8.
 std::optional<GrokTranscriptPin> resolve_grok_transcript_pin(const ProviderConfig& provider,
-                                                             const std::vector<std::string>& args,
+                                                             std::span<const std::string> args,
                                                              const std::string& cwd, const proc::Env& env,
                                                              const std::function<std::string()>& create_uuid);
 

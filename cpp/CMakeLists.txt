@@ -164,6 +164,7 @@ target_sources(lictor_core PRIVATE
     src/session_event_relay.cpp
     src/session_id_hook.cpp
     src/session_identity_env.cpp
+    src/session_secret.cpp
     src/session_shutdown.cpp
     src/session_state_authority.cpp
     src/session_state_skill.cpp
@@ -239,7 +240,7 @@ target_compile_options(lictor-cpp PRIVATE ${LICTOR_WARNINGS})
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(lictor_tests tests/test_main.cpp)
+    add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp)
     target_link_libraries(lictor_tests PRIVATE lictor_core)
     target_compile_options(lictor_tests PRIVATE ${LICTOR_WARNINGS})
     add_test(NAME lictor_tests

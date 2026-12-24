@@ -91,7 +91,7 @@ std::vector<MatchedMemory> find_repo_memories(const std::string& memory_dir, con
     return matches;
 }
 
-std::string render_memory_digest(const std::vector<MatchedMemory>& matches, std::size_t max_bytes) {
+std::string render_memory_digest(std::span<const MatchedMemory> matches, std::size_t max_bytes) {
     if (matches.empty()) return "";
     std::string acc =
         "Repo-relevant memories matched by the lictor wrapper at session start.\n"

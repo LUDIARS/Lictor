@@ -7,6 +7,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <thread>
 
 #ifdef _WIN32
@@ -78,7 +79,7 @@ struct Repl : std::enable_shared_from_this<Repl> {
         done.resolve(0);
     }
 
-    std::string summarize(const std::vector<ChatMessage>& to_summarize) {
+    std::string summarize(std::span<const ChatMessage> to_summarize) {
         OllamaClientOptions o = opts;
         o.max_tokens = std::min(opts.max_tokens, 1024.0);
         return chat(build_summary_messages(to_summarize), o);
@@ -87,7 +88,7 @@ struct Repl : std::enable_shared_from_this<Repl> {
     void do_compact() {
         const std::size_t before = messages.size();
         const CompactionResult r = compact(messages, {cfg.context_tokens, cfg.compact_ratio, cfg.keep_recent},
-                                           [this](const std::vector<ChatMessage>& m) { return summarize(m); });
+                                           [this](std::span<const ChatMessage> m) { return summarize(m); });
         if (r.dropped <= 0) {
             write_out("(畳む対象がありません)\n");
             return;

@@ -3,6 +3,7 @@
 // src/agy-turns.ts — turn agy SQLite rows into transcript frames.
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,7 @@ public:
 
     std::int64_t cursor = -1;
 
-    std::vector<TranscriptFrameInput> consume(const std::vector<AgyRow>& rows, std::size_t limit, std::int64_t now,
+    std::vector<TranscriptFrameInput> consume(std::span<const AgyRow> rows, std::size_t limit, std::int64_t now,
                                               std::optional<std::int64_t> terminal_done_at,
                                               bool allow_storage_idle = true);
 

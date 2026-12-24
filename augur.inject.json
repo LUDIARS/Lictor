@@ -11,6 +11,7 @@
     "src/agy-turns.ts",
     "src/pr-submit-outcome.ts",
     "src/provider.ts",
+    "src/report-append-error.ts",
     "src/session-secret.ts"
   ],
   "runtime": {

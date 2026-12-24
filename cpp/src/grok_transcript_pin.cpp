@@ -11,12 +11,12 @@ namespace lictor {
 
 namespace {
 
-std::vector<std::string> options_before_separator(const std::vector<std::string>& args) {
+std::vector<std::string> options_before_separator(std::span<const std::string> args) {
     const auto sep = std::find(args.begin(), args.end(), "--");
     return std::vector<std::string>(args.begin(), sep);
 }
 
-std::optional<GrokTranscriptPin> resolve_impl(const ProviderConfig& provider, const std::vector<std::string>& args,
+std::optional<GrokTranscriptPin> resolve_impl(const ProviderConfig& provider, std::span<const std::string> args,
                                               const std::string& cwd, const proc::Env& env,
                                               const std::function<std::string()>& create_uuid) {
     if (provider.name != "grok" || !provider.supports_session_pin || !provider.session_pin_args ||
@@ -81,7 +81,7 @@ bool is_uuid_like(const ProviderConfig& provider, const std::string& id) {
 
 // src/contracts/grok-transcript-pin.contract.ts
 contract::Verdict post_check(const std::optional<GrokTranscriptPin>& result, const ProviderConfig& provider,
-                             const std::vector<std::string>& args, const std::string& cwd, const proc::Env& env) {
+                             std::span<const std::string> args, const std::string& cwd, const proc::Env& env) {
     if (provider.name != "grok" || !provider.supports_session_pin) {
         if (!result) return std::nullopt;
         return "applied Grok session pin to another provider";
@@ -115,7 +115,7 @@ contract::Verdict post_check(const std::optional<GrokTranscriptPin>& result, con
 }  // namespace
 
 std::optional<GrokTranscriptPin> resolve_grok_transcript_pin(const ProviderConfig& provider,
-                                                             const std::vector<std::string>& args,
+                                                             std::span<const std::string> args,
                                                              const std::string& cwd, const proc::Env& env,
                                                              const std::function<std::string()>& create_uuid) {
     return contract::observe<std::optional<GrokTranscriptPin>>(

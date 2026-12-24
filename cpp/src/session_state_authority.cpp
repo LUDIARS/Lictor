@@ -29,7 +29,7 @@ std::string encode_session_state_dir_argument(const std::string& state_dir) {
     return std::string(kStateDirArg) + " " + portus::base64url_encode(utf8);
 }
 
-std::optional<std::string> decode_session_state_dir_argument(const std::vector<std::string>& args) {
+std::optional<std::string> decode_session_state_dir_argument(std::span<const std::string> args) {
     const auto it = std::find(args.begin(), args.end(), kStateDirArg);
     if (it == args.end()) return std::nullopt;
     const std::string encoded = (it + 1) != args.end() ? *(it + 1) : "";

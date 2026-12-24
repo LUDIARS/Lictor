@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -41,6 +42,13 @@ std::optional<std::string> getenv_utf8(const std::string& key) {
     n = ::GetEnvironmentVariableW(wkey.c_str(), buf.data(), n);
     buf.resize(n);
     return narrow(buf);
+}
+
+void unsetenv_utf8(const std::string& key) {
+    // Both the process block (what children inherit) and the CRT's own copy.
+    const std::wstring wkey = widen(key);
+    ::SetEnvironmentVariableW(wkey.c_str(), nullptr);
+    ::_wputenv_s(wkey.c_str(), L"");
 }
 
 std::vector<std::string> args_utf8(int, char**) {

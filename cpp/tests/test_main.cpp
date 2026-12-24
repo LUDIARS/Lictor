@@ -26,19 +26,12 @@
 #include "portus/event_loop.hpp"
 #include "portus/json.hpp"
 #include "portus/net.hpp"
+#include "check.hpp"
+#include "test_session_secret.hpp"
+
+using lictor::tests::check;
 
 namespace {
-
-int g_failures = 0;
-int g_checks = 0;
-
-void check(bool ok, const std::string& what) {
-    ++g_checks;
-    if (!ok) {
-        ++g_failures;
-        std::fprintf(stderr, "FAIL: %s\n", what.c_str());
-    }
-}
 
 std::string base64_decode(const std::string& in) {
     static const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -340,6 +333,8 @@ int main(int argc, char** argv) {
     file_helpers();
     process_helpers();
     sidecar_routes();
-    std::printf("%d checks, %d failures\n", g_checks, g_failures);
-    return g_failures == 0 ? 0 : 1;
+    lictor::tests::session_secret_values();
+    lictor::tests::session_secret_requests();
+    std::printf("%d checks, %d failures\n", lictor::tests::g_checks, lictor::tests::g_failures);
+    return lictor::tests::g_failures == 0 ? 0 : 1;
 }

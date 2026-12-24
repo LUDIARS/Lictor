@@ -29,7 +29,7 @@ std::vector<std::string> build_attach_args(const AttachTarget& target) {
     return args;
 }
 
-AttachTarget parse_attach_args(const std::vector<std::string>& argv) {
+AttachTarget parse_attach_args(std::span<const std::string> argv) {
     std::map<std::string, std::string> values;
     for (std::size_t i = 0; i < argv.size(); i += 2) {
         const std::string& flag = argv[i];

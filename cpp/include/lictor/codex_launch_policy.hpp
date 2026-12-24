@@ -2,6 +2,7 @@
 #pragma once
 // src/codex-launch-policy.ts
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,6 @@ std::optional<CodexSandboxMode> codex_sandbox_from_env(const proc::Env& env);
 std::vector<std::string> codex_sandbox_args(const std::optional<CodexSandboxMode>& sandbox);
 bool config_declares_node_repl(const std::optional<std::string>& config_text);
 std::vector<std::string> node_repl_disable_args(const std::optional<CodexSandboxMode>& sandbox, bool node_repl_declared);
-std::vector<std::string> codex_app_server_config_args(const std::vector<std::string>& provider_args);
+std::vector<std::string> codex_app_server_config_args(std::span<const std::string> provider_args);
 
 }  // namespace lictor

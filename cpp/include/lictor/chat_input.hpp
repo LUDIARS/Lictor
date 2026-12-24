@@ -2,6 +2,7 @@
 #pragma once
 // src/chat-input.ts: `lictor cli chat <channel> <text...> | --text-file <path>`.
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,7 @@ struct ChatInput {
 
 // Strict UTF-8; remove one leading BOM and preserve all remaining characters.
 ChatText decode_chat_text(const std::string& bytes);
-ChatInput resolve_chat_input(const std::vector<std::string>& args);
+ChatInput resolve_chat_input(std::span<const std::string> args);
 bool is_strict_utf8(const std::string& bytes);
 
 }  // namespace lictor

@@ -2,6 +2,7 @@
 #pragma once
 // src/structor/worktree-request.ts (+ worktree-cli-args.ts)
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,6 @@ bool is_worktree_op_name(const Json& value);
 WorktreeParse parse_worktree_request(const Json& body);
 std::vector<std::string> structor_args(const WorktreeRequest& request);
 // src/structor/worktree-cli-args.ts
-std::optional<WorktreeRequest> build_worktree_cli_request(const std::vector<std::string>& args, const std::string& cwd);
+std::optional<WorktreeRequest> build_worktree_cli_request(std::span<const std::string> args, const std::string& cwd);
 
 }  // namespace lictor::structor

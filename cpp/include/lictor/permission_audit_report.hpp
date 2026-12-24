@@ -1,6 +1,7 @@
 // Domain: permission-governance
 #pragma once
 // src/permission-audit-report.ts
+#include <span>
 #include <string>
 #include <vector>
 
@@ -28,10 +29,10 @@ std::string group_label(const AuditGroup& group);
 // Entries are kept as parsed JSON (the TS casts JSON.parse output).
 std::vector<Json> parse_audit_lines(const std::string& raw);
 std::string group_key(const Json& entry);
-AuditSummary summarize_audit(const std::vector<Json>& entries);
+AuditSummary summarize_audit(std::span<const Json> entries);
 std::string format_audit_summary(const AuditSummary& summary);
 // `lictor cli permission-audit [--date YYYY-MM-DD] [--file <path>]`
-std::string report_permission_audit(const std::vector<std::string>& args);
+std::string report_permission_audit(std::span<const std::string> args);
 std::string report_audit_file(const std::string& path);
 
 }  // namespace lictor

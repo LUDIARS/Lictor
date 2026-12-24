@@ -12,7 +12,7 @@ namespace lictor::local_agent {
 
 namespace {
 
-http::Response post(const std::vector<ChatMessage>& messages, const OllamaClientOptions& opts, bool stream) {
+http::Response post(std::span<const ChatMessage> messages, const OllamaClientOptions& opts, bool stream) {
     http::Request req;
     req.method = "POST";
     req.body = js::stringify(Json::object({{"model", opts.model},
@@ -41,13 +41,13 @@ http::Response post(const std::vector<ChatMessage>& messages, const OllamaClient
 
 }  // namespace
 
-Json chat_messages_json(const std::vector<ChatMessage>& messages) {
+Json chat_messages_json(std::span<const ChatMessage> messages) {
     Json arr = Json::array();
     for (const auto& m : messages) arr.push_back(Json::object({{"role", m.role}, {"content", m.content}}));
     return arr;
 }
 
-std::string chat_stream(const std::vector<ChatMessage>& messages, const OllamaClientOptions& opts,
+std::string chat_stream(std::span<const ChatMessage> messages, const OllamaClientOptions& opts,
                         const std::function<void(const std::string&)>& on_token) {
     const http::Response res = post(messages, opts, true);
     if (!res.ok()) throw_http(res);
@@ -76,7 +76,7 @@ std::string chat_stream(const std::vector<ChatMessage>& messages, const OllamaCl
     return full;
 }
 
-std::string chat(const std::vector<ChatMessage>& messages, const OllamaClientOptions& opts) {
+std::string chat(std::span<const ChatMessage> messages, const OllamaClientOptions& opts) {
     const http::Response res = post(messages, opts, false);
     if (!res.ok()) throw_http(res);
     const auto data = js::parse(res.body);
