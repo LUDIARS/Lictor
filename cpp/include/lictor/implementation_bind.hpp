@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "lictor/http.hpp"
 #include "lictor/jsutil.hpp"
 
 namespace lictor {
@@ -17,6 +18,6 @@ public:
 };
 ImplementationBindProxyError unknown_implementation_bind();
 Json request_implementation_bind(const std::string& base_url, const std::string& session_id, const std::string& cwd,
-                                 const std::string& task);
+                                 const std::string& task, const http::Headers& auth_headers = {});
 
 }  // namespace lictor

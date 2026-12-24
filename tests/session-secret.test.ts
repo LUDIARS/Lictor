@@ -325,6 +325,14 @@ test("ConcordiaClient: redacts owner stamp and session secret from error message
     );
   });
 
+  // The 200-character preview must not cut a secret in half and leave the first part readable.
+  await withMockFetch((async () => new Response("x".repeat(190) + secret, { status: 500 })) as typeof fetch, async () => {
+    await assert.rejects(
+      client.event("lictor-err2", { kind: "test" }),
+      (err: Error) => !err.message.includes(secret.slice(0, 8)),
+    );
+  });
+
   assert.equal(redactSecrets(`a ${secret} b ${stamp}`, [secret, stamp]), "a [REDACTED] b [REDACTED]");
 });
 

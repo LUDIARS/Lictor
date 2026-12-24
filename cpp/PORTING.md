@@ -83,8 +83,11 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 | `src/contracts/pending-task-payload.contract.ts` | 31 | `cpp/src/pending_tasks.cpp` (C-8) | 済 |
 | `src/contracts/pr-submit-guidance.contract.ts` | 8 | `cpp/src/pr_submit.cpp` (C-13) | 済 |
 | `src/contracts/pr-submit-outcome.contract.ts` | 26 | `cpp/src/pr_submit.cpp` (C-12) | 済 |
-| `src/contracts/report-append.contract.ts` | 16 | (TS でも未使用。 移植不要) | 済 |
+| `src/contracts/report-append.contract.ts` | 16 | `cpp/src/report_append_error.cpp` (C-1) | 済 |
 | `src/contracts/session-identity-env.contract.ts` | 21 | `cpp/src/session_identity_env.cpp` (C-5) | 済 |
+| `src/contracts/session-auth-headers.contract.ts` | 33 | `cpp/src/session_secret.cpp` (C-23) | 済 |
+| `src/contracts/register-headers.contract.ts` | 44 | `cpp/src/session_secret.cpp` (C-22) | 済 |
+| `src/contracts/owner-stamp-env.contract.ts` | 25 | `cpp/src/session_secret.cpp` (C-21) | 済 |
 | `src/contracts/startup-dialog.contract.ts` | 22 | `cpp/src/startup_inject_gate.cpp` (C-20) | 済 |
 | `src/contracts/task-set-args.contract.ts` | 22 | `cpp/src/task_set_args.cpp` (C-3) | 済 |
 | `src/contracts/task-set-repo.contract.ts` | 17 | `cpp/src/task_set_repo.cpp` (C-4) | 済 |
@@ -147,6 +150,7 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 | `src/session-event-relay.ts` | 187 | `cpp/src/session_event_relay.cpp` | 済 |
 | `src/session-id-hook.ts` | 99 | `cpp/src/session_id_hook.cpp` | 済 |
 | `src/session-identity-env.ts` | 39 | `cpp/src/session_identity_env.cpp` | 済 |
+| `src/session-secret.ts` | 154 | `cpp/src/session_secret.cpp` | 済 |
 | `src/session-shutdown.ts` | 141 | `cpp/src/session_shutdown.cpp` | 済 |
 | `src/session-state-authority.ts` | 24 | `cpp/src/session_state_authority.cpp` | 済 |
 | `src/session-state-skill.ts` | 42 | `cpp/src/session_state_skill.cpp` | 済 |

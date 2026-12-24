@@ -70,6 +70,7 @@ public:
 using CollaborationFetch = std::function<http::Response(const std::string& url, const http::Request& req)>;
 
 std::shared_ptr<CollaborationTransport> create_collaboration_transport(std::string base_url,
-                                                                        CollaborationFetch fetch_fn = {});
+                                                                        CollaborationFetch fetch_fn = {},
+                                                                        http::HeaderProvider get_headers = {});
 
 }  // namespace lictor

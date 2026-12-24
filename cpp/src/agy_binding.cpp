@@ -41,7 +41,7 @@ const std::regex& stopping_re() {
     return re;
 }
 
-std::optional<std::string> select_raw(const std::vector<std::string>& workspace_ids,
+std::optional<std::string> select_raw(std::span<const std::string> workspace_ids,
                                       const std::optional<std::string>& logged_id,
                                       std::optional<std::int64_t> presence_created_at, std::int64_t spawned_at) {
     if (!logged_id || logged_id->empty() || !is_uuid(*logged_id) || !presence_created_at ||
@@ -92,7 +92,7 @@ std::string slice_last_units(const std::string& s, std::size_t n) {
 
 }  // namespace
 
-std::optional<std::string> select_agy_conversation(const std::vector<std::string>& workspace_ids,
+std::optional<std::string> select_agy_conversation(std::span<const std::string> workspace_ids,
                                                    const std::optional<std::string>& logged_id,
                                                    std::optional<std::int64_t> presence_created_at,
                                                    std::int64_t spawned_at) {

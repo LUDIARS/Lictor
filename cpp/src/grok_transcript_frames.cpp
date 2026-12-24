@@ -2,6 +2,8 @@
 // src/grok-transcript-frames.ts
 #include "lictor/grok_transcript_frames.hpp"
 
+#include <span>
+
 #include "lictor/contracts/contract_runtime.hpp"
 
 namespace lictor {
@@ -75,7 +77,7 @@ std::vector<Frame> grok_update_to_frames_impl(const Json& params, const PreviewJ
 }
 
 // src/contracts/grok-transcript-frames.contract.ts
-contract::Verdict post_check(const std::vector<Frame>& result, const Json& params) {
+contract::Verdict post_check(std::span<const Frame> result, const Json& params) {
     const Json* update = prop(&params, "update");
     const Json* text = prop(prop(update, "content"), "text");
     const Frame* frame = result.empty() ? nullptr : &result[0];

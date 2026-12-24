@@ -1,14 +1,15 @@
 // Domain: session-coordination
 #include "lictor/concordia.hpp"
 
+#include <array>
 #include <condition_variable>
 #include <cstdio>
 #include <set>
 
-#include "lictor/http.hpp"
 #include "lictor/implementation_bind.hpp"
 #include "lictor/pr_submit.hpp"
 #include "lictor/report_append_error.hpp"
+#include "lictor/session_secret.hpp"
 #include "portus/event_loop.hpp"
 #include "portus/ws.hpp"
 
@@ -23,6 +24,8 @@ constexpr int kUnregisterTimeoutMs = 5000;
 // (120 s for a service, 90 s for a review), so its answer arrives first.
 constexpr int kServiceTimeoutMs = 150'000;
 constexpr int kReviewTimeoutMs = 120'000;
+constexpr int kDelegationTimeoutMs = 120'000;
+constexpr int kCloudWorkTimeoutMs = 300'000;
 // Concordia's loopback port (concordia.config.json binds 11111).
 constexpr int kDefaultPort = 11111;
 
@@ -70,23 +73,23 @@ ConcordiaConfig load_concordia_config(const proc::Env& env) {
 
 ConcordiaConfig load_concordia_config() { return load_concordia_config(proc::current_env()); }
 
-Json ConcordiaClient::fetch_json(const std::string& method, const std::string& path, const std::optional<Json>& body,
-                                 int timeout_ms, bool diagnose_missing_report) {
-    const std::string url = cfg.base_url + path;
-    http::Request req;
-    req.method = method;
-    if (body) req.body = js::stringify(*body);
-    req.timeout_ms = timeout_ms;
-    http::Response res;
+http::Response ConcordiaClient::send(const std::string& url, const http::Request& req,
+                                     const std::optional<std::string>& owner_stamp) const {
     try {
-        res = http::request(url, req);
+        return http::request(url, req);
     } catch (const http::NetworkError& e) {
-        throw ConcordiaError(e.maybe_sent ? lost_answer(method) : ConcordiaError::Kind::unavailable, e.what());
+        throw ConcordiaError(e.maybe_sent ? lost_answer(req.method) : ConcordiaError::Kind::unavailable,
+                             redact_secrets(e.what(), std::array{session_secret_, owner_stamp}));
     }
+}
+
+Json ConcordiaClient::read_reply(const http::Response& res, const std::string& method, const std::string& path,
+                                 bool diagnose_missing_report, const std::optional<std::string>& owner_stamp) const {
     const std::string& text = res.body;
     if (!res.ok()) {
         if (diagnose_missing_report && is_missing_report_response(res.status, text)) throw ReportNotFoundError();
-        throw concordia_response_error(method, path, res.status, text);
+        throw concordia_response_error(method, path, res.status,
+                                       redact_secrets(text, std::array{session_secret_, owner_stamp}));
     }
     if (text.empty()) return Json::object();
     auto parsed = js::parse(text);
@@ -94,8 +97,59 @@ Json ConcordiaClient::fetch_json(const std::string& method, const std::string& p
     return *parsed;
 }
 
-RegisteredSession ConcordiaClient::register_session(const ConcordiaSessionRegister& payload) {
-    const Json res = fetch_json("POST", "/v1/sessions", payload.to_json());
+Json ConcordiaClient::fetch_json(const std::string& method, const std::string& path, const std::optional<Json>& body,
+                                 int timeout_ms, bool diagnose_missing_report) {
+    http::Request req;
+    req.method = method;
+    if (body) req.body = js::stringify(*body);
+    req.headers = session_auth_headers();
+    req.timeout_ms = timeout_ms;
+    return read_reply(send(cfg.base_url + path, req), method, path, diagnose_missing_report);
+}
+
+http::Headers ConcordiaClient::session_auth_headers(const std::optional<std::string>& session_id) const {
+    if (session_id && session_id_ && *session_id != *session_id_) return {};
+    return build_session_auth_headers(session_id_, session_secret_);
+}
+
+ConcordiaProxyResponse ConcordiaClient::proxy_session_post(const std::string& id, const std::string& path, Json payload,
+                                                           const char* id_field, int timeout_ms) {
+    payload.set(id_field, id);
+    http::Request req;
+    req.method = "POST";
+    req.body = js::stringify(payload);
+    req.headers = session_auth_headers(id);
+    req.timeout_ms = timeout_ms;
+    const http::Response res = send(cfg.base_url + path, req);
+    const std::string text = redact_secrets(res.body, std::array{session_secret_});
+    if (text.empty()) return {res.status, Json::object()};
+    if (auto parsed = js::parse(text)) return {res.status, std::move(*parsed)};
+    return {res.status, Json::object({{"error", str::slice_units(text, 200)}})};
+}
+
+ConcordiaProxyResponse ConcordiaClient::proxy_delegation_invoke(const std::string& id, const Json& payload) {
+    return proxy_session_post(id, "/v1/delegation/invoke", payload, "parent_session_id", kDelegationTimeoutMs);
+}
+
+ConcordiaProxyResponse ConcordiaClient::proxy_cloud_work_run(const std::string& id, const Json& payload) {
+    return proxy_session_post(id, "/v1/cloud-work/runs", payload, "session_id", kCloudWorkTimeoutMs);
+}
+
+ConcordiaProxyResponse ConcordiaClient::proxy_taskflow_task(const std::string& id, const Json& payload) {
+    return proxy_session_post(id, "/v1/taskflow/tasks", payload, "session_id", kRelayTimeoutMs);
+}
+
+RegisteredSession ConcordiaClient::register_session(const ConcordiaSessionRegister& payload,
+                                                    const std::optional<std::string>& owner_stamp) {
+    const std::string path = "/v1/sessions";
+    http::Request req;
+    req.method = "POST";
+    req.body = js::stringify(payload.to_json());
+    req.headers = build_register_headers(payload.metadata, owner_stamp);
+    const Json res = read_reply(send(cfg.base_url + path, req, owner_stamp), req.method, path, false, owner_stamp);
+    session_id_ = payload.id;
+    const Json* secret = res.find("session_secret");
+    session_secret_ = normalize_session_secret(secret && secret->is_string() ? std::optional(secret->as_string()) : std::nullopt);
     RegisteredSession out;
     out.id = payload.id;
     const Json* persona = res.find("persona");
@@ -170,7 +224,7 @@ Json ConcordiaClient::inquiry(const ConcordiaInquiryPayload& payload) {
 }
 
 Json ConcordiaClient::bind_implementation(const std::string& id, const std::string& cwd, const std::string& task) {
-    return request_implementation_bind(cfg.base_url, id, cwd, task);
+    return request_implementation_bind(cfg.base_url, id, cwd, task, session_auth_headers(id));
 }
 
 Json ConcordiaClient::control_implementation_service(const std::string& id, const std::string& service_code,
@@ -186,7 +240,7 @@ Json ConcordiaClient::submit_implementation_review(const std::string& id) {
 
 Json ConcordiaClient::submit_direct_local_pr(const std::string& id, const std::string& repo_path,
                                              const std::optional<std::string>& branch) {
-    return request_direct_local_pr(cfg.base_url, id, repo_path, branch);
+    return request_direct_local_pr(cfg.base_url, id, repo_path, branch, session_auth_headers(id));
 }
 
 Json ConcordiaClient::permission_request(const std::string& id, const std::string& request_id,

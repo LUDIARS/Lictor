@@ -5,7 +5,6 @@
 
 #include "lictor/concordia.hpp"
 #include "lictor/contracts/contract_runtime.hpp"
-#include "lictor/http.hpp"
 
 namespace lictor {
 
@@ -15,13 +14,13 @@ constexpr const char* kPath = "/v1/prs/local/direct";
 }  // namespace
 
 Json request_direct_local_pr(const std::string& base_url, const std::string& session_id, const std::string& repo_path,
-                             const std::optional<std::string>& branch) {
+                             const std::optional<std::string>& branch, const http::Headers& auth_headers) {
     Json payload = Json::object({{"repo_path", repo_path}});
     if (branch) payload.set("branch", *branch);
     payload.set("session_id", session_id);
     http::Response res;
     try {
-        res = http::post_json(base_url + kPath, payload, kDeadlineMs);  // Portus never follows redirects
+        res = http::post_json(base_url + kPath, payload, kDeadlineMs, auth_headers);  // Portus never follows redirects
     } catch (...) {
         throw PrSubmissionUnknownError();
     }

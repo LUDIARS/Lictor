@@ -95,7 +95,7 @@ std::string normalize(std::string_view p) {
     return abs ? "/" + out : out;
 }
 
-std::string join(const std::vector<std::string>& parts) {
+std::string join(std::span<const std::string> parts) {
     std::string joined;
     for (const auto& part : parts) {
         if (part.empty()) continue;
@@ -104,7 +104,7 @@ std::string join(const std::vector<std::string>& parts) {
     return joined.empty() ? "." : normalize(joined);
 }
 
-std::string resolve(const std::string& cwd, const std::vector<std::string>& parts) {
+std::string resolve(const std::string& cwd, std::span<const std::string> parts) {
     std::string resolved;
     bool abs = false;
     for (std::ptrdiff_t i = static_cast<std::ptrdiff_t>(parts.size()) - 1; i >= -1 && !abs; --i) {
@@ -397,7 +397,7 @@ std::string normalize(std::string_view path) {
     return absolute ? *device + "\\" + tail : *device + tail;
 }
 
-std::string join(const std::vector<std::string>& args) {
+std::string join(std::span<const std::string> args) {
     std::vector<std::string_view> parts;
     for (const auto& a : args)
         if (!a.empty()) parts.push_back(a);
@@ -444,7 +444,7 @@ std::string join(const std::vector<std::string>& args) {
     return normalize(joined);
 }
 
-std::string resolve(const std::string& cwd, const std::vector<std::string>& args, const DriveCwdLookup& drive_cwd) {
+std::string resolve(const std::string& cwd, std::span<const std::string> args, const DriveCwdLookup& drive_cwd) {
     std::string resolved_device;
     std::string resolved_tail;
     bool resolved_absolute = false;
@@ -683,8 +683,8 @@ std::string drive_cwd(const std::string& key) { return platform::getenv_utf8(key
 }  // namespace
 bool is_absolute(std::string_view p) { return win32::is_absolute(p); }
 std::string normalize(std::string_view p) { return win32::normalize(p); }
-std::string join(const std::vector<std::string>& parts) { return win32::join(parts); }
-std::string resolve(const std::string& cwd, const std::vector<std::string>& parts) {
+std::string join(std::span<const std::string> parts) { return win32::join(parts); }
+std::string resolve(const std::string& cwd, std::span<const std::string> parts) {
     return win32::resolve(cwd, parts, drive_cwd);
 }
 std::string dirname(std::string_view p) { return win32::dirname(p); }
@@ -695,8 +695,8 @@ std::string relative(const std::string& cwd, const std::string& from, const std:
 const char sep = '/';
 bool is_absolute(std::string_view p) { return node_path::is_absolute(p); }
 std::string normalize(std::string_view p) { return node_path::normalize(p); }
-std::string join(const std::vector<std::string>& parts) { return node_path::join(parts); }
-std::string resolve(const std::string& cwd, const std::vector<std::string>& parts) {
+std::string join(std::span<const std::string> parts) { return node_path::join(parts); }
+std::string resolve(const std::string& cwd, std::span<const std::string> parts) {
     return node_path::resolve(cwd, parts);
 }
 std::string dirname(std::string_view p) { return node_path::dirname(p); }

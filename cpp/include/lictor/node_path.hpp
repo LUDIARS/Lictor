@@ -4,8 +4,11 @@
 // them. The functions directly in node_path are path.posix; node_path::win32
 // is path.win32 (drive letters, UNC, device paths, '\\' and '/').
 // node_path::native picks the one Node would use on this platform.
+// A braced list does not convert to std::span in C++23, hence the overloads.
 #include <functional>
+#include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,9 +17,13 @@ namespace lictor::node_path {
 
 bool is_absolute(std::string_view p);
 std::string normalize(std::string_view p);
-std::string join(const std::vector<std::string>& parts);
+std::string join(std::span<const std::string> parts);
+inline std::string join(std::initializer_list<std::string> parts) { return join(std::span<const std::string>(parts.begin(), parts.size())); }
 // path.resolve(...parts) with process.cwd() given explicitly.
-std::string resolve(const std::string& cwd, const std::vector<std::string>& parts);
+std::string resolve(const std::string& cwd, std::span<const std::string> parts);
+inline std::string resolve(const std::string& cwd, std::initializer_list<std::string> parts) {
+    return resolve(cwd, std::span<const std::string>(parts.begin(), parts.size()));
+}
 std::string dirname(std::string_view p);
 std::string relative(const std::string& cwd, const std::string& from, const std::string& to);
 std::string basename(std::string_view p, std::string_view suffix = {});
@@ -29,8 +36,13 @@ using DriveCwdLookup = std::function<std::string(const std::string&)>;
 namespace win32 {
 bool is_absolute(std::string_view p);
 std::string normalize(std::string_view p);
-std::string join(const std::vector<std::string>& parts);
-std::string resolve(const std::string& cwd, const std::vector<std::string>& parts, const DriveCwdLookup& drive_cwd = {});
+std::string join(std::span<const std::string> parts);
+inline std::string join(std::initializer_list<std::string> parts) { return join(std::span<const std::string>(parts.begin(), parts.size())); }
+std::string resolve(const std::string& cwd, std::span<const std::string> parts, const DriveCwdLookup& drive_cwd = {});
+inline std::string resolve(const std::string& cwd, std::initializer_list<std::string> parts,
+                           const DriveCwdLookup& drive_cwd = {}) {
+    return resolve(cwd, std::span<const std::string>(parts.begin(), parts.size()), drive_cwd);
+}
 std::string dirname(std::string_view p);
 std::string relative(const std::string& cwd, const std::string& from, const std::string& to,
                      const DriveCwdLookup& drive_cwd = {});
@@ -46,8 +58,12 @@ namespace native {
 extern const char sep;
 bool is_absolute(std::string_view p);
 std::string normalize(std::string_view p);
-std::string join(const std::vector<std::string>& parts);
-std::string resolve(const std::string& cwd, const std::vector<std::string>& parts);
+std::string join(std::span<const std::string> parts);
+inline std::string join(std::initializer_list<std::string> parts) { return join(std::span<const std::string>(parts.begin(), parts.size())); }
+std::string resolve(const std::string& cwd, std::span<const std::string> parts);
+inline std::string resolve(const std::string& cwd, std::initializer_list<std::string> parts) {
+    return resolve(cwd, std::span<const std::string>(parts.begin(), parts.size()));
+}
 std::string dirname(std::string_view p);
 std::string relative(const std::string& cwd, const std::string& from, const std::string& to);
 std::string basename(std::string_view p, std::string_view suffix = {});

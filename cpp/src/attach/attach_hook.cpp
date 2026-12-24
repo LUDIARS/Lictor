@@ -4,6 +4,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <span>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -67,7 +68,7 @@ std::wstring quote_arg(const std::wstring& arg) {
     return out;
 }
 
-void spawn_detached_with_log(const std::string& bin, const std::vector<std::string>& args, const std::string& cwd,
+void spawn_detached_with_log(const std::string& bin, std::span<const std::string> args, const std::string& cwd,
                              const std::optional<std::string>& log_path) {
     SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE log = INVALID_HANDLE_VALUE;
@@ -108,7 +109,7 @@ void spawn_detached_with_log(const std::string& bin, const std::vector<std::stri
     if (log != INVALID_HANDLE_VALUE) ::CloseHandle(log);
 }
 #else
-void spawn_detached_with_log(const std::string& bin, const std::vector<std::string>& args, const std::string& cwd,
+void spawn_detached_with_log(const std::string& bin, std::span<const std::string> args, const std::string& cwd,
                              const std::optional<std::string>& log_path) {
     int log_fd = -1;
     if (log_path) {

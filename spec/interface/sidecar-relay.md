@@ -170,9 +170,7 @@ status: draft
 | `waitMs` | 3000 |
 
 要求は JSON の object。`session_id` は sidecar が上書きする。相手の status と本文をそのまま返す。object でなければ 400、
-中継に失敗したら 502 `concordia_proxy_failed`。
-
-現物との差: C++ 版には PR #9 で入る。main の C++ 版 (19856b0) にはまだ無く、404 になる。
+中継の失敗は、この文書の初めの表のとおり。
 
 | 入力・状況 | 期待結果 |
 |---|---|

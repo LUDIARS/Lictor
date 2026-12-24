@@ -28,7 +28,7 @@ std::optional<std::string> option_value(const std::string& arg, const std::strin
     return is_blank(value) ? std::string() : value;
 }
 
-std::optional<std::string> separate_option_value(const std::vector<std::string>& args, std::size_t index) {
+std::optional<std::string> separate_option_value(std::span<const std::string> args, std::size_t index) {
     if (index >= args.size()) return std::nullopt;
     const std::string& value = args[index];
     if (is_blank(value) || str::starts_with(value, "--")) return std::nullopt;
@@ -63,7 +63,7 @@ std::optional<std::string> codex_effort_config(const std::string& value) {
 
 }  // namespace
 
-ProviderRuntimeMetadata provider_runtime_metadata(const std::string& provider_name, const std::vector<std::string>& args) {
+ProviderRuntimeMetadata provider_runtime_metadata(const std::string& provider_name, std::span<const std::string> args) {
     ProviderRuntimeMetadata metadata;
     if (provider_name != "claude" && provider_name != "codex") return metadata;
     const auto set_model = [&](const std::string& v) { metadata.model = v; };

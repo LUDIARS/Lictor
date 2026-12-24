@@ -65,6 +65,7 @@ using TranscriptFetchFn = std::function<http::Response(const std::string& url, c
 struct OrderedTranscriptSinkOptions {
     std::string base_url;
     std::string session_id;
+    http::HeaderProvider get_headers;  // session auth headers, asked for on every attempt
     std::optional<std::int64_t> initial_seq;
     std::optional<int> timeout_ms;     // default 2000
     std::optional<int> max_attempts;   // default 3

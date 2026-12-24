@@ -28,6 +28,7 @@ void unregister_concordia_session(const std::shared_ptr<ConcordiaSlot>& concordi
 struct ConcordiaRegistrationExtras {
     std::optional<std::string> transcript_path;
     std::optional<Json> metadata;  // object, merged last
+    std::optional<std::string> owner_stamp;  // sent only without an enrollment; never log it
 };
 
 std::shared_ptr<ConcordiaSlot> try_register_concordia(const Meta& meta, const ProviderConfig& provider,

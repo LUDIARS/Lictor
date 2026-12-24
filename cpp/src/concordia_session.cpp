@@ -1,12 +1,14 @@
 // Domain: session-coordination
 #include "lictor/concordia_session.hpp"
 
+#include <array>
 #include <cstdio>
 
 #include "lictor/delegation_inject.hpp"
 #include "lictor/inject_report.hpp"
 #include "lictor/repo_origin.hpp"
 #include "lictor/rt.hpp"
+#include "lictor/session_secret.hpp"
 #include "lictor/spawn_context.hpp"
 #include "lictor/stat.hpp"
 
@@ -71,7 +73,7 @@ std::shared_ptr<ConcordiaSlot> try_register_concordia(const Meta& meta, const Pr
         // position for it (the key order does not matter to Concordia).
         reg.repo_origin = read_repo_origin(meta.cwd);
 
-        const RegisteredSession registered = client->register_session(reg);
+        const RegisteredSession registered = client->register_session(reg, extras.owner_stamp);
         const std::string sid = registered.id;
         auto report = create_inject_reporter(
             [client, sid]() -> std::optional<InjectReportTarget> {
@@ -96,7 +98,8 @@ std::shared_ptr<ConcordiaSlot> try_register_concordia(const Meta& meta, const Pr
         slot->channel = std::move(channel);
         return slot;
     } catch (const std::exception& e) {
-        std::fputs((std::string("lictor: Concordia registration failed (") + e.what() +
+        std::fputs((std::string("lictor: Concordia registration failed (") +
+                    redact_secrets(e.what(), std::array{extras.owner_stamp}) +
                     "); continuing without coordinator integration.\n")
                        .c_str(),
                    stderr);

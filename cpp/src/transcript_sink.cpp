@@ -82,6 +82,7 @@ struct OrderedTranscriptSink::State {
         req.method = "POST";
         req.json_body = true;
         req.body = js::stringify(Json::object({{"seq", frame.seq}, {"kind", frame.kind}, {"payload", frame.payload}}));
+        if (options.get_headers) req.headers = options.get_headers();
         req.timeout_ms = timeout_ms;
         http::Response response;
         try {

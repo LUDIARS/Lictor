@@ -4,9 +4,11 @@
 // Windows the command line is built with the MSVCRT quoting rules, as libuv
 // does, and no shell is involved unless the caller asks for one.
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,11 +40,19 @@ struct RunResult {
 };
 
 // spawnSync / execFileSync / execFile. Blocks (releasing the js lock).
-RunResult run(const std::string& file, const std::vector<std::string>& args, const RunOptions& opts = {});
+RunResult run(const std::string& file, std::span<const std::string> args, const RunOptions& opts = {});
+// A braced list does not convert to std::span in C++23, hence the overloads.
+inline RunResult run(const std::string& file, std::initializer_list<std::string> args, const RunOptions& opts = {}) {
+    return run(file, std::span<const std::string>(args.begin(), args.size()), opts);
+}
 
 // execFileSync semantics: returns stdout; throws std::runtime_error when the
 // process fails to start, exits non-zero, times out or is killed.
-std::string run_checked(const std::string& file, const std::vector<std::string>& args, const RunOptions& opts = {});
+std::string run_checked(const std::string& file, std::span<const std::string> args, const RunOptions& opts = {});
+inline std::string run_checked(const std::string& file, std::initializer_list<std::string> args,
+                               const RunOptions& opts = {}) {
+    return run_checked(file, std::span<const std::string>(args.begin(), args.size()), opts);
+}
 
 struct SpawnOptions {
     std::optional<std::string> cwd;
@@ -80,11 +90,11 @@ private:
 };
 
 // Throws std::runtime_error when the process cannot be started.
-std::shared_ptr<Child> spawn(const std::string& file, const std::vector<std::string>& args, const SpawnOptions& opts = {});
+std::shared_ptr<Child> spawn(const std::string& file, std::span<const std::string> args, const SpawnOptions& opts = {});
 
 // Fire-and-forget detached process with stdio on /dev/null (child.unref()).
 // Returns the pid, or nullopt when it could not start.
-std::optional<int> spawn_detached(const std::string& file, const std::vector<std::string>& args,
+std::optional<int> spawn_detached(const std::string& file, std::span<const std::string> args,
                                   const SpawnOptions& opts = {});
 
 // process.kill(pid, 0): true when the process exists.

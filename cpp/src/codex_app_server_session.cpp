@@ -34,6 +34,7 @@ std::shared_ptr<TranscriptFrameSink> create_ordered_sink(const StartCodexAppServ
     OrderedTranscriptSinkOptions o;
     o.base_url = *options.concordia_base_url;
     o.session_id = *options.lictor_session_id;
+    o.get_headers = options.concordia_headers;
     o.timeout_ms = options.transcript_timeout_ms;
     o.max_attempts = options.transcript_max_attempts;
     o.retry_base_ms = options.transcript_retry_base_ms;

@@ -6,24 +6,21 @@
 include(FetchContent)
 enable_language(C)
 
-FetchContent_Declare(lictor_miniz
+FetchContent_Declare(thirdparty_miniz
     URL https://github.com/richgel999/miniz/releases/download/3.1.0/miniz-3.1.0.zip
     URL_HASH SHA256=f9d3e769ec5fd5583955a3c22eea457fe806be0d507805966d1a5b0410c77dda
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_MakeAvailable(lictor_miniz)
+FetchContent_MakeAvailable(thirdparty_miniz)
 
-add_library(lictor_miniz STATIC ${lictor_miniz_SOURCE_DIR}/miniz.c)
+add_library(thirdparty_miniz STATIC ${thirdparty_miniz_SOURCE_DIR}/miniz.c)
 # Third-party C: compiled with the toolchain defaults (no -Werror / /WX), and
 # the header is a SYSTEM include so the -Werror C++ sources do not trip on it.
-target_include_directories(lictor_miniz SYSTEM PUBLIC ${lictor_miniz_SOURCE_DIR})
-target_compile_definitions(lictor_miniz PUBLIC
+target_include_directories(thirdparty_miniz SYSTEM PUBLIC ${thirdparty_miniz_SOURCE_DIR})
+target_compile_definitions(thirdparty_miniz PUBLIC
     MINIZ_NO_ARCHIVE_APIS
     MINIZ_NO_STDIO
     MINIZ_NO_TIME
     MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
-set_target_properties(lictor_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(MSVC)
-    target_compile_options(lictor_miniz PRIVATE /utf-8)
-endif()
+set_target_properties(thirdparty_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-target_link_libraries(lictor_core PUBLIC lictor_miniz)
+target_link_libraries(lictor_core PUBLIC thirdparty_miniz)

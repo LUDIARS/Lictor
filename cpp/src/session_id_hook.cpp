@@ -25,7 +25,7 @@ std::string trimmed_field(const Json& input, const char* key) {
 
 }  // namespace
 
-void record_session_id_payload(const std::string& raw, const std::vector<std::string>& args, const proc::Env& env) {
+void record_session_id_payload(const std::string& raw, std::span<const std::string> args, const proc::Env& env) {
     const Json input = Json::parse(raw);
     if (input.is_null()) throw std::runtime_error("null payload");
     const std::string sid = trimmed_field(input, "session_id");
@@ -44,7 +44,7 @@ void record_session_id_payload(const std::string& raw, const std::vector<std::st
     if (!transcript.empty()) fsx::write_atomic(claude_transcript_state_path(state_dir, lictor_id), transcript);
 }
 
-int run_session_id_hook(const std::vector<std::string>& args) {
+int run_session_id_hook(std::span<const std::string> args) {
     try {
         // Read stdin for at most 2 s: a SessionStart hook must never hang the launch.
         const std::string raw = platform::read_stdin_for(std::chrono::seconds(2));

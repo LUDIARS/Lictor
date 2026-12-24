@@ -1,6 +1,7 @@
 // Domain: session-coordination
 #include "lictor/client.hpp"
 
+#include <array>
 #include <cmath>
 #include <optional>
 #include <stdexcept>
@@ -122,13 +123,13 @@ std::string get_text(const std::string& port, const std::string& path) {
     return r.body;
 }
 
-std::string join_from(const std::vector<std::string>& v, std::size_t from) {
+std::string join_from(std::span<const std::string> v, std::size_t from) {
     std::vector<std::string> rest;
     if (from < v.size()) rest.assign(v.begin() + static_cast<std::ptrdiff_t>(from), v.end());
     return str::join(rest, " ");
 }
 
-const std::string* at(const std::vector<std::string>& v, std::size_t i) { return i < v.size() ? &v[i] : nullptr; }
+const std::string* at(std::span<const std::string> v, std::size_t i) { return i < v.size() ? &v[i] : nullptr; }
 
 // usage(): stderr + process.exitCode = 2, then the command returns normally.
 int usage(const std::string& message) {
@@ -150,7 +151,7 @@ int cmd_version(const std::optional<std::string>& port) {
     return 0;
 }
 
-int cmd_pr(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_pr(const std::string& port, std::span<const std::string> rest) {
     const char* kUsage = "lictor cli pr submit [--repo <path>] [--branch <name>]";
     if (rest.empty() || rest[0] != "submit") return usage(kUsage);
     std::string repo = platform::current_dir();
@@ -190,7 +191,7 @@ const char* const kWtUsage =
     "branch-remove <repo> <branch>>";
 
 // worktree の作成・片付けを sidecar 経由で Structor に任せる。 断られたら exit 3。
-int cmd_worktree(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_worktree(const std::string& port, std::span<const std::string> rest) {
     const auto payload = structor::build_worktree_cli_request(rest, platform::current_dir());
     if (!payload) return usage(kWtUsage);
     const auto reply = request(port, "POST", "/v1/worktree", js::stringify(payload->to_json()), kWorktreeDeadlineMs);
@@ -199,7 +200,7 @@ int cmd_worktree(const std::string& port, const std::vector<std::string>& rest) 
     return reply.status == 409 ? 3 : reply.status == 400 ? 2 : 1;
 }
 
-int cmd_implement(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_implement(const std::string& port, std::span<const std::string> rest) {
     const std::string op = rest.empty() ? std::string() : rest[0];
     const bool has_op = !rest.empty();
     const std::vector<std::string> more(rest.begin() + (has_op ? 1 : 0), rest.end());
@@ -244,7 +245,7 @@ int cmd_implement(const std::string& port, const std::vector<std::string>& rest)
     return usage("lictor cli implement <begin|service|review>");
 }
 
-int cmd_keys(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_keys(const std::string& port, std::span<const std::string> rest) {
     const std::string data = str::join(rest, " ");
     if (data.empty()) {
         err("usage: lictor cli keys <data>\n");
@@ -255,7 +256,7 @@ int cmd_keys(const std::string& port, const std::vector<std::string>& rest) {
     return 0;
 }
 
-int cmd_answer(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_answer(const std::string& port, std::span<const std::string> rest) {
     // Number(rest[0]); Number(undefined) is NaN.
     const std::optional<double> n = rest.empty() ? std::nullopt : str::to_number(rest[0]);
     if (!n || !std::isfinite(*n) || std::trunc(*n) != *n || *n < 1) {
@@ -272,7 +273,7 @@ int cmd_answer(const std::string& port, const std::vector<std::string>& rest) {
     return 0;
 }
 
-int cmd_slash(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_slash(const std::string& port, std::span<const std::string> rest) {
     if (rest.empty() || rest[0].empty()) {
         err("usage: lictor cli slash <cmd> [args...]\n");
         throw Exit{2};
@@ -289,7 +290,7 @@ int cmd_slash(const std::string& port, const std::vector<std::string>& rest) {
 // The TS payload object gets its keys in the order parseTaskSetArgs first
 // assigned them (flag order on the command line); resolveTaskSetRepo's
 // `{ ...payload, branch }` appends a filled-in branch last.
-Json task_set_payload_json(const TaskSetPayload& p, const std::vector<std::string>& args) {
+Json task_set_payload_json(const TaskSetPayload& p, std::span<const std::string> args) {
     std::vector<std::string> order;
     auto note = [&](const char* k) {
         for (const auto& o : order)
@@ -321,7 +322,7 @@ Json task_set_payload_json(const TaskSetPayload& p, const std::vector<std::strin
     return j;
 }
 
-int cmd_task(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_task(const std::string& port, std::span<const std::string> rest) {
     if (rest.empty() || rest[0] == "get") {
         out(get_text(port, "/v1/lictor/task") + "\n");
         return 0;
@@ -359,7 +360,7 @@ std::string read_error_message(const std::string& file) {
     return "EACCES: permission denied, open '" + file + "'";
 }
 
-int cmd_skill(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_skill(const std::string& port, std::span<const std::string> rest) {
     const std::string op = rest.empty() ? std::string() : rest[0];
     if (op.empty() || op == "list") {
         out(get_text(port, "/v1/skill") + "\n");
@@ -395,7 +396,7 @@ int cmd_skill(const std::string& port, const std::vector<std::string>& rest) {
     throw Exit{2};
 }
 
-int cmd_title(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_title(const std::string& port, std::span<const std::string> rest) {
     const std::string text = str::join(rest, " ");
     if (text.empty()) {
         err("usage: lictor cli title <text>\n");
@@ -405,7 +406,7 @@ int cmd_title(const std::string& port, const std::vector<std::string>& rest) {
     return 0;
 }
 
-int cmd_rename(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_rename(const std::string& port, std::span<const std::string> rest) {
     const std::string text = str::join(rest, " ");
     if (text.empty()) {
         err("usage: lictor cli rename <text>\n");
@@ -415,7 +416,7 @@ int cmd_rename(const std::string& port, const std::vector<std::string>& rest) {
     return 0;
 }
 
-int cmd_chat(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_chat(const std::string& port, std::span<const std::string> rest) {
     const ChatInput input = resolve_chat_input(rest);
     if (input.error) {
         err("lictor cli chat: " + *input.error + "\n" +
@@ -428,7 +429,7 @@ int cmd_chat(const std::string& port, const std::vector<std::string>& rest) {
     return 0;
 }
 
-int cmd_event(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_event(const std::string& port, std::span<const std::string> rest) {
     if (rest.empty() || rest[0].empty()) {
         err("usage: lictor cli event <kind> [json-payload]\n");
         throw Exit{2};
@@ -450,7 +451,7 @@ int cmd_event(const std::string& port, const std::vector<std::string>& rest) {
     return 0;
 }
 
-int cmd_conflicts(const std::string& port, const std::vector<std::string>& rest) {
+int cmd_conflicts(const std::string& port, std::span<const std::string> rest) {
     std::string qs;
     if (!rest.empty() && !rest[0].empty()) qs = "repo=" + str::form_encode(rest[0]);
     if (rest.size() > 1 && !rest[1].empty()) qs += (qs.empty() ? "" : "&") + std::string("branch=") + str::form_encode(rest[1]);
@@ -459,7 +460,7 @@ int cmd_conflicts(const std::string& port, const std::vector<std::string>& rest)
     return 0;
 }
 
-int dispatch(const std::vector<std::string>& args) {
+int dispatch(std::span<const std::string> args) {
     const std::optional<std::string> sub = args.empty() ? std::nullopt : std::optional<std::string>(args[0]);
     const std::vector<std::string> rest(args.begin() + (args.empty() ? 0 : 1), args.end());
 
@@ -512,10 +513,10 @@ int dispatch(const std::vector<std::string>& args) {
         if (s == "slash") return cmd_slash(port, rest);
         if (s == "keys") return cmd_keys(port, rest);
         if (s == "answer") return cmd_answer(port, rest);
-        if (s == "enter") return cmd_keys(port, {"\r"});
-        if (s == "down") return cmd_keys(port, {"\x1b[B"});
-        if (s == "up") return cmd_keys(port, {"\x1b[A"});
-        if (s == "esc") return cmd_keys(port, {"\x1b"});
+        if (s == "enter") return cmd_keys(port, std::array<std::string, 1>{"\r"});
+        if (s == "down") return cmd_keys(port, std::array<std::string, 1>{"\x1b[B"});
+        if (s == "up") return cmd_keys(port, std::array<std::string, 1>{"\x1b[A"});
+        if (s == "esc") return cmd_keys(port, std::array<std::string, 1>{"\x1b"});
         // Convenience shortcuts that map 1:1 onto common Claude Code slash commands.
         if (s == "clear" || s == "compact" || s == "help" || s == "cost" || s == "export" || s == "init" ||
             s == "model") {
@@ -532,7 +533,7 @@ int dispatch(const std::vector<std::string>& args) {
 
 }  // namespace
 
-int run_client(const std::vector<std::string>& args) {
+int run_client(std::span<const std::string> args) {
     try {
         return dispatch(args);
     } catch (const Exit& e) {

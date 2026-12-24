@@ -30,9 +30,9 @@ Lictor は Concordia（loopback `127.0.0.1:11111`、`CONCORDIA_HOST`/`CONCORDIA_
 | 日報追記 | `POST /v1/reports/<id>/append` | `relay.report.append` 受信時 | 2 秒 | 404 `not_ported` |
 | お伺い | `POST /v1/inquiry` | 作業の終わりの知らせを受けた時 | - | 無い |
 | 協働 | `GET /v1/delegation/runs…`、`POST /v1/sessions/<id>/inject` など | `relay.collaboration.*` 受信時、つなぎ直しの後 | 2 秒 | 404 `not_ported` |
-| 委託起動 | `POST /v1/delegation/invoke` | 中継時（`parent_session_id` 刻印 + 秘密ヘッダー付与） | - | 404 `not_ported` |
-| クラウド投入 | `POST /v1/cloud-work/runs` | 中継時（`session_id` 刻印 + 秘密ヘッダー付与） | - | 無い |
-| タスク作成 | `POST /v1/taskflow/tasks` | 中継時（`session_id` 刻印 + 秘密ヘッダー付与） | - | 無い |
+| 委託起動 | `POST /v1/delegation/invoke` | 中継時（`parent_session_id` 刻印 + 秘密ヘッダー付与） | 120 秒 | 404 `not_ported` |
+| クラウド投入 | `POST /v1/cloud-work/runs` | 中継時（`session_id` 刻印 + 秘密ヘッダー付与） | 300 秒 | 無い |
+| タスク作成 | `POST /v1/taskflow/tasks` | 中継時（`session_id` 刻印 + 秘密ヘッダー付与） | 2 秒 | 無い |
 | 単発の費用 | `POST /v1/cost/one-shots` | 手元で単発の推論を動かした後 | - | 無い |
 | 実装の道具 | `POST /v1/implementation-tools/{bind,service,review}` | `work.*` 受信時 | `bind` 30 秒、`service` 150 秒、`review` 120 秒 | 無い |
 | 競合確認 | `GET /v1/monitor/conflicts` | `relay.conflict.read` 受信時 + 60s ポーリング | 2 秒 | ある |
@@ -60,6 +60,8 @@ Lictor は Concordia（loopback `127.0.0.1:11111`、`CONCORDIA_HOST`/`CONCORDIA_
   自動で添える。応答に `session_secret` が無い古い Concordia 相手でも従来どおり動作する。
 - 実装: [`../../src/session-secret.ts`](../../src/session-secret.ts)。
 - **漏洩防止**: HTTP エラー診断や stderr ログへ `session_secret` / `ownerStamp` の平文を出さない。
+  本文を短く切るときは、 伏せてから切る (先に切ると、 境目で割れた秘密の前半が残る)。
+- **実装**: TS 版は `src/session-secret.ts`、 C++ 版は `cpp/src/session_secret.cpp`。 送る条件は同じ。
 
 ## 注意
 - `reportAppend`だけが上流404かつ`error: "report_not_found"`を本文や識別子を保持しない

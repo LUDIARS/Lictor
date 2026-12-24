@@ -3,13 +3,14 @@
 // src/agy-binding.ts — bind this PTY's agy conversation from launch evidence.
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 namespace lictor {
 
 // contract C-9 (observe), src/agy-binding.ts:8.
-std::optional<std::string> select_agy_conversation(const std::vector<std::string>& workspace_ids,
+std::optional<std::string> select_agy_conversation(std::span<const std::string> workspace_ids,
                                                    const std::optional<std::string>& logged_id,
                                                    std::optional<std::int64_t> presence_created_at,
                                                    std::int64_t spawned_at);

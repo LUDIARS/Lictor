@@ -30,21 +30,21 @@ double estimate_text_tokens(const std::string& text) {
     return std::ceil(t);
 }
 
-double estimate_tokens(const std::vector<ChatMessage>& messages) {
+double estimate_tokens(std::span<const ChatMessage> messages) {
     double t = 0;
     for (const auto& m : messages) t += 4 + estimate_text_tokens(m.content);
     return t;
 }
 
-bool should_compact(const std::vector<ChatMessage>& messages, const CompactionConfig& cfg) {
+bool should_compact(std::span<const ChatMessage> messages, const CompactionConfig& cfg) {
     return estimate_tokens(messages) > cfg.context_tokens * cfg.compact_ratio;
 }
 
-CompactionResult compact(const std::vector<ChatMessage>& messages, const CompactionConfig& cfg,
+CompactionResult compact(std::span<const ChatMessage> messages, const CompactionConfig& cfg,
                          const Summarizer& summarize) {
     const std::size_t head_len = !messages.empty() && messages[0].role == "system" ? 1 : 0;
     const std::vector<ChatMessage> body(messages.begin() + static_cast<std::ptrdiff_t>(head_len), messages.end());
-    if (static_cast<double>(body.size()) <= cfg.keep_recent) return CompactionResult{messages, "", 0};
+    if (static_cast<double>(body.size()) <= cfg.keep_recent) return CompactionResult{{messages.begin(), messages.end()}, "", 0};
     const std::size_t cut = slice_index(static_cast<double>(body.size()) - cfg.keep_recent, body.size());
     const std::vector<ChatMessage> to_summarize(body.begin(), body.begin() + static_cast<std::ptrdiff_t>(cut));
     const std::vector<ChatMessage> recent(body.begin() + static_cast<std::ptrdiff_t>(cut), body.end());
@@ -68,7 +68,7 @@ CompactionResult compact(const std::vector<ChatMessage>& messages, const Compact
     return out;
 }
 
-std::vector<ChatMessage> build_summary_messages(const std::vector<ChatMessage>& to_summarize) {
+std::vector<ChatMessage> build_summary_messages(std::span<const ChatMessage> to_summarize) {
     std::vector<std::string> lines;
     for (const auto& m : to_summarize) {
         const char* who = m.role == "user" ? "ユーザ" : m.role == "assistant" ? "アシスタント" : "システム";

@@ -79,7 +79,7 @@ bool outcome_is(const Json& entry, std::string_view outcome) {
     return o && o->is_string() && o->as_string() == outcome;
 }
 
-std::vector<AuditGroup> collect(const std::vector<const Json*>& entries) {
+std::vector<AuditGroup> collect(std::span<const Json* const> entries) {
     std::vector<std::pair<std::string, AuditGroup>> groups;  // Map: insertion order
     for (const Json* entry : entries) {
         const std::string key = group_key(*entry);
@@ -168,7 +168,7 @@ std::string group_key(const Json& entry) {
     return is_subcommand ? words[0] + " " + words[1] : words[0];
 }
 
-AuditSummary summarize_audit(const std::vector<Json>& entries) {
+AuditSummary summarize_audit(std::span<const Json> entries) {
     // PreToolUse cannot know whether Claude will prompt, so it first appends an
     // auto-allowed candidate. A later Notification appends another event with
     // the same request id. Reconcile those events here so prompted operations
@@ -228,7 +228,7 @@ std::string format_audit_summary(const AuditSummary& summary) {
     return str::join(lines, "\n");
 }
 
-std::string report_permission_audit(const std::vector<std::string>& args) {
+std::string report_permission_audit(std::span<const std::string> args) {
     const auto file_it = std::find(args.begin(), args.end(), "--file");
     if (file_it != args.end() && file_it + 1 != args.end() && !(file_it + 1)->empty()) {
         return report_audit_file(*(file_it + 1));

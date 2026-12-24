@@ -13,6 +13,7 @@
 #include "lictor/codex_app_server_client.hpp"
 #include "lictor/codex_launch_policy.hpp"
 #include "lictor/codex_session_bootstrap.hpp"
+#include "lictor/http.hpp"
 #include "lictor/process.hpp"
 #include "lictor/transcript_sink.hpp"
 
@@ -32,6 +33,7 @@ struct StartCodexAppServerSessionOptions {
     std::string cwd;
     proc::Env env;
     std::optional<std::string> concordia_base_url;
+    http::HeaderProvider concordia_headers;
     std::optional<std::string> lictor_session_id;
     std::shared_ptr<TranscriptFrameSink> sink;  // null: an OrderedTranscriptSink to Concordia
     std::string lictor_version;

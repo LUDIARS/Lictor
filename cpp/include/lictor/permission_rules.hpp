@@ -2,6 +2,7 @@
 #pragma once
 // src/permission-rules.ts
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -34,7 +35,7 @@ std::optional<ParsedRule> parse_rule(const std::string& rule);
 std::vector<std::string> split_command_segments(const std::string& command);
 // tool_input nullopt = undefined.
 bool rule_matches(const std::string& rule, const std::string& tool_name, const std::optional<Json>& tool_input);
-std::optional<RuleMatch> match_permission_rule(const std::vector<PermissionRuleLayer>& layers,
+std::optional<RuleMatch> match_permission_rule(std::span<const PermissionRuleLayer> layers,
                                                const std::string& tool_name, const std::optional<Json>& tool_input);
 
 }  // namespace lictor

@@ -238,7 +238,7 @@ void set_if(Json& obj, const std::string& key, const Json* v) {
 Frame make_frame(std::string kind, Json payload) { return Frame{std::move(kind), std::move(payload)}; }
 
 void post_frame(const std::string& base_url, const std::string& session_id, std::int64_t seq, const std::string& kind,
-                const Json& payload) {
+                const Json& payload, const http::Headers& auth_headers) {
     try {
         const std::string url = base_url + "/v1/sessions/" + str::encode_uri_component(session_id) + "/transcript-frame";
         Json body = Json::object();
@@ -248,6 +248,7 @@ void post_frame(const std::string& base_url, const std::string& session_id, std:
         http::Request req;
         req.method = "POST";
         req.body = js::stringify(body);
+        req.headers = auth_headers;
         req.timeout_ms = POST_TIMEOUT_MS;
         http::request(url, req);
     } catch (...) {
@@ -341,7 +342,7 @@ void refresh_claim(const std::string& claim_path) {
     fs::last_write_time(platform::to_fs_path(claim_path), fs::file_time_type::clock::now(), ec);  // best-effort
 }
 
-CodexBindDecision decide_codex_initial_bind(const std::vector<CodexBindCandidate>& candidates) {
+CodexBindDecision decide_codex_initial_bind(std::span<const CodexBindCandidate> candidates) {
     std::vector<const CodexBindCandidate*> with_id;
     for (const auto& c : candidates)
         if (c.session_id && !c.session_id->empty()) with_id.push_back(&c);
@@ -737,6 +738,8 @@ public:
     bool session_active() const { return opts.is_session_active ? opts.is_session_active() : true; }
     bool resumed() const { return truthy_str(opts.resumed_codex_thread_id); }
 
+    http::Headers auth_headers() const { return opts.concordia_headers ? opts.concordia_headers() : http::Headers{}; }
+
     // await sendFrame(kind, payload)
     void send_frame(const std::string& kind, const Json& payload) {
         try {
@@ -744,7 +747,7 @@ public:
                 opts.transcript_sink->post(kind, payload).get();
                 return;
             }
-            post_frame(opts.concordia_base_url, opts.session_id, seq++, kind, payload);
+            post_frame(opts.concordia_base_url, opts.session_id, seq++, kind, payload, auth_headers());
         } catch (...) {
             if (opts.on_relay_error) opts.on_relay_error(std::current_exception());
             throw;
@@ -757,7 +760,7 @@ public:
         const std::int64_t s = seq++;
         const std::string base = opts.concordia_base_url;
         const std::string sid = opts.session_id;
-        rt::spawn([base, sid, s, kind, payload] { post_frame(base, sid, s, kind, payload); });
+        rt::spawn([base, sid, s, kind, payload, auth = auth_headers()] { post_frame(base, sid, s, kind, payload, auth); });
     }
 
     struct CandidateMeta {
@@ -1112,7 +1115,8 @@ public:
         auto self = shared_from_this();
         for (const auto& [pq, as_picker] : detected) {
             rt::spawn([self, pq = pq, as_picker = as_picker] {
-                const auto qid = post_pending_question(self->opts.concordia_base_url, self->opts.session_id, pq);
+                const auto qid = post_pending_question(self->opts.concordia_base_url, self->opts.session_id, pq,
+                                                       self->auth_headers());
                 if (qid && !pq.id.empty()) self->question_id_by_tool_use[pq.id] = *qid;
                 if (qid && as_picker && self->opts.on_picker_question_registered)
                     self->opts.on_picker_question_registered(*qid);
@@ -1127,7 +1131,7 @@ public:
                 question_id_by_tool_use.erase(it);
                 const std::string base = opts.concordia_base_url;
                 const std::string sid = opts.session_id;
-                rt::spawn([base, sid, qid] { post_resolve_question(base, sid, qid); });
+                rt::spawn([base, sid, qid, auth = auth_headers()] { post_resolve_question(base, sid, qid, auth); });
             }
         }
     }
@@ -1169,7 +1173,8 @@ public:
                         }
                         const auto qid = post_pending_question(opts.concordia_base_url, opts.session_id,
                                                                PendingQuestion{"", marker->question, marker->options,
-                                                                               marker->multi_select});
+                                                                               marker->multi_select},
+                                                               auth_headers());
                         if (qid) {
                             if (opts.on_ask_marker_posted) opts.on_ask_marker_posted(*qid, *marker);
                         } else {

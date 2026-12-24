@@ -2,6 +2,7 @@
 #include "lictor/pending_tasks.hpp"
 
 #include <regex>
+#include <span>
 
 #include "lictor/contracts/contract_runtime.hpp"
 #include "lictor/numeric.hpp"
@@ -29,7 +30,7 @@ std::string render_raw(const Json& task, PendingStatInstructions& instructions) 
            std::string(kPendingStatInstructionsPath) + *id + "` で取得できます。";
 }
 
-std::string render_tasks_body(const std::vector<Json>& tasks, PendingStatInstructions& instructions) {
+std::string render_tasks_body(std::span<const Json> tasks, PendingStatInstructions& instructions) {
     if (tasks.empty()) return "_No pending tasks. Other sessions / services have not queued anything for you._";
     std::vector<std::string> lines;
     lines.push_back(std::to_string(tasks.size()) + " pending task" + (tasks.size() == 1 ? "" : "s") + ":\n");

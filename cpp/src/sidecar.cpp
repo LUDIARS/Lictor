@@ -188,7 +188,8 @@ bool waits_on_others(const std::string& method, const std::string& path) {
     if (method != "POST") return false;
     static constexpr std::string_view kPaths[] = {
         "/v1/chat", "/v1/report", "/v1/event", "/v1/lictor/task", "/v1/pr/submit", "/v1/worktree",
-        "/v1/internal/ask-question", "/v1/internal/send-file"};
+        "/v1/internal/ask-question", "/v1/internal/send-file",
+        "/v1/delegation/invoke", "/v1/cloud-work/runs", "/v1/taskflow/tasks"};
     return std::find(std::begin(kPaths), std::end(kPaths), path) != std::end(kPaths) ||
            str::starts_with(path, "/v1/collaboration/") || str::starts_with(path, "/v1/implementation-tools/");
 }
@@ -611,6 +612,27 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         }
     }
 
+    // Requests that need this session's proof. The secret stays here: a wrapped
+    // child asks through these routes and never sees it.
+    if (method == "POST" &&
+        (url == "/v1/delegation/invoke" || url == "/v1/cloud-work/runs" || url == "/v1/taskflow/tasks")) {
+        if (!registered(c)) return error(503, kNoConcordia);
+        auto body = read_json(rc);
+        if (!body.ok) return error(400, body.error);
+        if (!body.value.is_object()) return error(400, "JSON object body required");
+        try {
+            const ConcordiaProxyResponse reply =
+                url == "/v1/delegation/invoke" ? c.concordia->proxy_delegation_invoke(*c.session_id, body.value)
+                : url == "/v1/cloud-work/runs" ? c.concordia->proxy_cloud_work_run(*c.session_id, body.value)
+                                               : c.concordia->proxy_taskflow_task(*c.session_id, body.value);
+            return write_json(reply.status, reply.body);
+        } catch (const ConcordiaError&) {
+            throw;  // answered as every relay is
+        } catch (...) {
+            return error(502, "concordia_proxy_failed");
+        }
+    }
+
     if (method == "GET" && str::starts_with(url, "/v1/transcript")) {
         if (!c.get_transcript) return error(503, "transcript tail not available (no Concordia / no pty for this session)");
         const auto limit_raw = str::to_number(query_param(rc, "limit").value_or("50"));
@@ -689,16 +711,18 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         const auto pqs = extract_pending_questions(qs ? *qs : Json());
         const std::string base_url = c.concordia->cfg.base_url;
         const std::string sid = *c.session_id;
+        const http::Headers auth = c.concordia->session_auth_headers(sid);
         if (!c.ask_user_question_disabled) {
             for (const auto& pq : pqs)
-                rt::spawn([base_url, sid, pq] { (void)post_pending_question(base_url, sid, pq); });
+                rt::spawn([base_url, sid, pq, auth] { (void)post_pending_question(base_url, sid, pq, auth); });
             return write_json(200, Json::object({{"ok", true},
                                                  {"count", static_cast<double>(pqs.size())},
                                                  {"ask_user_question_disabled", false}}));
         }
         std::vector<rt::Deferred<std::optional<double>>> posted;
         for (const auto& pq : pqs)
-            posted.push_back(rt::async([base_url, sid, pq] { return post_pending_question(base_url, sid, pq); }));
+            posted.push_back(
+                rt::async([base_url, sid, pq, auth] { return post_pending_question(base_url, sid, pq, auth); }));
         int registered_count = 0;
         for (const auto& d : posted)
             if (d.get()) ++registered_count;

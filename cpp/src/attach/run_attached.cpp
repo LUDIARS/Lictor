@@ -15,6 +15,7 @@
 #include "lictor/platform.hpp"
 #include "lictor/provider.hpp"
 #include "lictor/rt.hpp"
+#include "lictor/session_secret.hpp"
 #include "lictor/sidecar.hpp"
 #include "lictor/signals.hpp"
 
@@ -34,7 +35,8 @@ const ProviderConfig& claude_provider() {
     return *p;
 }
 
-[[noreturn]] void attach(const AttachTarget& target, const std::string& dir) {
+[[noreturn]] void attach(const AttachTarget& target, const std::string& dir,
+                         const std::optional<std::string>& owner_stamp) {
     auto ctx = std::make_shared<SidecarContext>();
     Meta meta = gather_base_meta();
     meta.cwd = target.cwd;
@@ -47,6 +49,7 @@ const ProviderConfig& claude_provider() {
     log("runtime model=" + runtime.model.value_or("(unknown)") + " effort=" + runtime.effort.value_or("(unknown)"));
     ConcordiaRegistrationExtras extras;
     extras.transcript_path = target.transcript_path;
+    extras.owner_stamp = owner_stamp;
     extras.metadata = Json::object({{"lictor_mode", kAttachMode},
                                     {"claude_session_id", target.claude_session_id},
                                     {"claude_pid", static_cast<double>(target.claude_pid)},
@@ -141,8 +144,10 @@ const ProviderConfig& claude_provider() {
 }
 }  // namespace
 
-int run_attached(const std::vector<std::string>& argv) {
+int run_attached(std::span<const std::string> argv) {
     rt::JsScope js;
+    // Before anything reads the environment or starts a child.
+    const auto owner_stamp = take_owner_stamp_from_process();
     const AttachTarget target = parse_attach_args(argv);
     AttachDirInput di;
     di.env = proc::current_env();
@@ -163,7 +168,7 @@ int run_attached(const std::vector<std::string>& argv) {
         log("claude pid " + std::to_string(target.claude_pid) + " is not alive; not attaching");
         return 0;
     }
-    attach(target, *dir);
+    attach(target, *dir, owner_stamp);
 }
 
 }  // namespace lictor::attach

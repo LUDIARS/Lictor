@@ -2,6 +2,7 @@
 // src/cli.ts — the single lictor entrypoint (C++ port).
 #include <cstdio>
 #include <exception>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -154,7 +155,7 @@ Notes:
 
 void out(const std::string& s) { lictor::platform::write_stdout(s); }
 
-int run_main(const std::vector<std::string>& argv) {
+int run_main(std::span<const std::string> argv) {
     if (argv.empty() || argv[0] == "--help" || argv[0] == "-h") {
         out(kHelp);
         return 0;

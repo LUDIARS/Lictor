@@ -17,20 +17,20 @@ FetchContent_MakeAvailable(lictor_sqlite_src)
 
 # MSVC_RUNTIME_LIBRARY is initialised from CMAKE_MSVC_RUNTIME_LIBRARY (/MT),
 # so the library matches the rest of the static link.
-add_library(lictor_sqlite3 STATIC ${lictor_sqlite_src_SOURCE_DIR}/sqlite3.c)
-target_include_directories(lictor_sqlite3 SYSTEM PUBLIC ${lictor_sqlite_src_SOURCE_DIR})
-target_compile_definitions(lictor_sqlite3 PRIVATE
+add_library(thirdparty_sqlite3 STATIC ${lictor_sqlite_src_SOURCE_DIR}/sqlite3.c)
+target_include_directories(thirdparty_sqlite3 SYSTEM PUBLIC ${lictor_sqlite_src_SOURCE_DIR})
+target_compile_definitions(thirdparty_sqlite3 PRIVATE
     SQLITE_THREADSAFE=1
     SQLITE_OMIT_LOAD_EXTENSION
     SQLITE_DEFAULT_FOREIGN_KEYS=1)
 # Third-party C: never -Werror, and do not drown the build in its warnings.
 if(MSVC)
-    target_compile_options(lictor_sqlite3 PRIVATE /w)
+    target_compile_options(thirdparty_sqlite3 PRIVATE /w)
 else()
-    target_compile_options(lictor_sqlite3 PRIVATE -w)
+    target_compile_options(thirdparty_sqlite3 PRIVATE -w)
     find_package(Threads REQUIRED)
-    target_link_libraries(lictor_sqlite3 PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_libraries(thirdparty_sqlite3 PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 endif()
-set_target_properties(lictor_sqlite3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(thirdparty_sqlite3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-target_link_libraries(lictor_core PUBLIC lictor_sqlite3)
+target_link_libraries(lictor_core PUBLIC thirdparty_sqlite3)
