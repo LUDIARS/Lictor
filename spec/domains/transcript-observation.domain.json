@@ -15,6 +15,21 @@
     },
     {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:agy_binding|agy_database|agy_pty|agy_steps|agy_transcript|agy_turns|agy_wire|auto_title|cost_one_shot|grok_transcript_frames|grok_transcript_pin|grok_turn_frames|osc|process_tree|stat|transcript_path_report|transcript_sink|transcript_tail|user_activity)\\.(?:cpp|hpp)$"
+    },
+    {
+      "pathPattern": "(^|/)src/contracts/(?:agy-binding|agy-step|agy-turn|grok-transcript-frames|grok-transcript-pin|grok-turn-frames)\\.contract\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)tests/(?:agy-transcript|osc)\\.test\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)tests/fixtures/agy-transcript\\.ts$"
     }
+  ],
+  "specRefs": [
+    "spec/feature/transcript-relay.md",
+    "spec/feature/transcript-path-report.md",
+    "spec/feature/terminal-title.md",
+    "SPEC-GROK-TRANSCRIPT-PHASE"
   ]
 }

@@ -13,5 +13,8 @@
     {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/local_agent/[^/]+$"
     }
+  ],
+  "specRefs": [
+    "spec/feature/local-llm-agent.md"
   ]
 }

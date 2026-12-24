@@ -43,3 +43,5 @@ spec/
 | [active-repo-reporting.md](feature/active-repo-reporting.md) | worktreeを本体repo rootへ正準化してCcへ一覧報告 |
 | [session-shutdown.md](feature/session-shutdown.md) | unregister・CLI終了・archive・sidecar終了の順序制御 |
 | [task-inquiry.md](feature/task-inquiry.md) | Cc completion通知から固定語彙のお伺いを送信 |
+| [native-runtime.md](feature/native-runtime.md) | C++ 版の土台 (Node.js 互換の実行環境) |
+| [domain-taxonomy.lictor.md](feature/domain-taxonomy.lictor.md) | Anatomia のドメインと層の分け方 |

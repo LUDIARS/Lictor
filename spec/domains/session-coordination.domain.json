@@ -25,6 +25,12 @@
     },
     {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:active_repos|chat_input|claude_json|claude_session_launch|client|collaboration_transport|concordia|concordia_session|concordia_types|exit_deadline|graceful_exit|implementation_bind|lictor_command|live_state|main|meta|pr_submit|provider_runtime_metadata|repo_origin|report_append_error|runtime_model_effort|session_archive|session_channel|session_collaboration|session_dir|session_end_skill|session_event_relay|session_identity_env|session_shutdown|session_state_authority|session_state_skill|session_store|sidecar|spawn_context|submit_watchdog|task_relay|task_set_args|task_set_repo|version|vestigium|working_target_relay|workspace_trust_seed|wrap)\\.(?:cpp|hpp)$"
+    },
+    {
+      "pathPattern": "(^|/)src/contracts/(?:pr-submit-guidance|pr-submit-outcome|report-append|session-identity-env|task-set-args|task-set-repo)\\.contract\\.ts$"
+    },
+    {
+      "pathPattern": "(^|/)tests/(?:active-repos|api-health|chat-input|concordia|discord-channels|exit-deadline|graceful-exit|lictor-command|pr-submit-cli|pr-submit-outcome|rename|repo-origin|report-sidecar|slash-keys|spawn-context|submit-watchdog|task-set-repo|task-set-repo-check|version|wrap-env)\\.test\\.ts$"
     }
   ],
   "cardTemplate": "Summarise the session-coordination domain: task declaration remains available independently of optional observability artifacts.",
@@ -47,7 +53,9 @@
     "SETUP-ROOT-BUILD-FRESHNESS",
     "SPEC-WORKSPACE-TRUST-SEED",
     "SPEC-SESSION-DIR-LOCATION",
-    "spec/tasks/2026-11-12-chat-text-file.md"
+    "spec/tasks/2026-11-12-chat-text-file.md",
+    "spec/interface/concordia-client.md",
+    "spec/interface/sidecar-http-api.md"
   ],
   "rationale": "Session coordination owns task declaration and provider launch settings. Persistent workspace trust is limited to registered Cc-launched sessions with a Concordia enrollment, regardless of whether their unattended terminal reports stdin as a TTY; launches without an enrollment retain provider confirmation UI for their cwd. The per-session folder lives under the Ars workspace, never under the user home; it is passed with --add-dir only when the workspace root is already trusted, and Lictor writes no trust record for it. The executable boundary must refuse stale root build artifacts, while optional observability remains outside the control dependency chain."
 }

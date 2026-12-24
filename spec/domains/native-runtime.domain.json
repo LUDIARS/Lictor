@@ -12,6 +12,7 @@
     }
   ],
   "specRefs": [
-    "spec/plan/2026-12-13-cpp-migration.md"
+    "spec/plan/2026-12-13-cpp-migration.md",
+    "SPEC-NATIVE-RUNTIME"
   ]
 }

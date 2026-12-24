@@ -9,6 +9,9 @@
     },
     {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/structor/[^/]+$"
+    },
+    {
+      "pathPattern": "(^|/)tests/(?:structor-worktree)\\.test\\.ts$"
     }
   ],
   "specRefs": [
