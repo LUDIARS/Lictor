@@ -83,7 +83,7 @@ TS の各ファイルを 1 対 1 で C++ に移す。 テストは全部移し�
 | `src/contracts/pending-task-payload.contract.ts` | 31 | `cpp/src/pending_tasks.cpp` (C-8) | 済 |
 | `src/contracts/pr-submit-guidance.contract.ts` | 8 | `cpp/src/pr_submit.cpp` (C-13) | 済 |
 | `src/contracts/pr-submit-outcome.contract.ts` | 26 | `cpp/src/pr_submit.cpp` (C-12) | 済 |
-| `src/contracts/report-append.contract.ts` | 16 | (TS でも未使用。 移植不要) | 済 |
+| `src/contracts/report-append.contract.ts` | 16 | `cpp/src/report_append_error.cpp` (C-1) | 済 |
 | `src/contracts/session-identity-env.contract.ts` | 21 | `cpp/src/session_identity_env.cpp` (C-5) | 済 |
 | `src/contracts/session-auth-headers.contract.ts` | 33 | `cpp/src/session_secret.cpp` (C-23) | 済 |
 | `src/contracts/register-headers.contract.ts` | 44 | `cpp/src/session_secret.cpp` (C-22) | 済 |
