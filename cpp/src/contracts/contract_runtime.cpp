@@ -4,9 +4,11 @@
 #include <map>
 #include <mutex>
 #include <regex>
+#include <stdexcept>
 
 #include "lictor/jsutil.hpp"
 #include "lictor/node_path.hpp"
+#include "lictor/numeric.hpp"
 #include "lictor/platform.hpp"
 #include "lictor/process.hpp"
 #include "lictor/rt.hpp"
@@ -35,9 +37,12 @@ int retention_days() {
     return static_cast<int>(*n);
 }
 
-// days since epoch for "YYYY-MM-DD"
+// Epoch ms of midnight UTC on "YYYY-MM-DD" (always day_key()'s own output).
 std::int64_t parse_day_ms(const std::string& day) {
-    const int y = std::stoi(day.substr(0, 4)), m = std::stoi(day.substr(5, 2)), d = std::stoi(day.substr(8, 2));
+    const auto year = parse_int<int>(day.substr(0, 4)), month = parse_int<int>(day.substr(5, 2)),
+               date = parse_int<int>(day.substr(8, 2));
+    if (!year || !month || !date) throw std::invalid_argument("not a day: " + day);
+    const int y = *year, m = *month, d = *date;
     // days_from_civil
     const int yy = y - (m <= 2);
     const int era = (yy >= 0 ? yy : yy - 399) / 400;

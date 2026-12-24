@@ -23,6 +23,7 @@
 #include "lictor/grok_turn_frames.hpp"
 #include "lictor/http.hpp"
 #include "lictor/node_path.hpp"
+#include "lictor/numeric.hpp"
 #include "lictor/platform.hpp"
 #include "lictor/rt.hpp"
 #include "lictor/text.hpp"
@@ -129,11 +130,9 @@ std::vector<std::string> object_keys(const Json& v) {
     for (const auto& [k, _] : v.members()) {
         bool index = !k.empty() && k.size() <= 10 && std::all_of(k.begin(), k.end(), [](char c) { return c >= '0' && c <= '9'; }) &&
                      (k == "0" || k[0] != '0');
-        std::uint64_t n = 0;
-        if (index) {
-            n = std::stoull(k);
-            index = n < 4294967295ULL;
-        }
+        // At most ten digits, so it always fits.
+        const std::uint64_t n = index ? parse_int<std::uint64_t>(k).value() : 0;
+        index = index && n < 4294967295ULL;
         if (index) indices.emplace_back(n, k);
         else others.push_back(k);
     }

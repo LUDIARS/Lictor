@@ -6,7 +6,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <stdexcept>
+#include <string_view>
 #include <vector>
+
+#include "lictor/numeric.hpp"
 
 namespace lictor {
 
@@ -28,8 +32,11 @@ std::string js_number_to_string(double v) {
         if (c != '.') digits.push_back(c);
     }
     while (digits.size() > 1 && digits.back() == '0') digits.pop_back();
-    const int e = std::stoi(sci.substr(epos + 1));
-    const int k = static_cast<int>(digits.size());
+    // to_chars writes "e+05" / "e-05"; from_chars takes the '-' but not the '+'.
+    const auto exponent = parse_int<int>(std::string_view(sci).substr(epos + (sci[epos + 1] == '+' ? 2 : 1)));
+    if (!exponent) throw std::logic_error("unexpected exponent: " + sci);
+    const int e = *exponent;
+    const int k = checked_narrow<int>(digits.size());
     const int n = e + 1;  // decimal point position
     std::string out;
     if (k <= n && n <= 21) {

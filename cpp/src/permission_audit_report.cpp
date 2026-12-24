@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "lictor/active_repos.hpp"
+#include "lictor/numeric.hpp"
 #include "lictor/permission_audit.hpp"
 #include "lictor/rt.hpp"
 #include "lictor/text.hpp"
@@ -117,9 +118,11 @@ std::optional<std::int64_t> parse_date_arg(const std::string& value) {
     static const std::regex re(R"(^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$)", std::regex::ECMAScript);
     std::smatch m;
     if (!std::regex_match(value, m, re)) return std::nullopt;
-    const int y = std::stoi(m[1].str());
-    const int mo = m[2].matched ? std::stoi(m[2].str()) : 1;
-    const int d = m[3].matched ? std::stoi(m[3].str()) : 1;
+    // The pattern leaves only digits, so each field parses.
+    const auto field = [&](std::size_t i) { return m[i].matched ? parse_int<int>(m[i].str()).value() : 1; };
+    const int y = field(1);
+    const int mo = field(2);
+    const int d = field(3);
     if (mo < 1 || mo > 12 || d < 1 || d > 31) return std::nullopt;
     // days_from_civil (Howard Hinnant)
     const int yy = y - (mo <= 2 ? 1 : 0);

@@ -6,6 +6,7 @@
 #include <set>
 
 #include "lictor/node_path.hpp"
+#include "lictor/numeric.hpp"
 #include "lictor/platform.hpp"
 
 namespace lictor {
@@ -93,7 +94,7 @@ std::optional<WorkspaceTrustSeedResult> seed_workspace_trust(const SeedWorkspace
     projects.set(project_key, std::move(entry));
 
     if (changed) save_claude_json(claude_json_path, *doc, fs);
-    return WorkspaceTrustSeedResult{true, static_cast<int>(disabled_servers.size())};
+    return WorkspaceTrustSeedResult{true, checked_narrow<int>(disabled_servers.size())};
 }
 
 }  // namespace lictor

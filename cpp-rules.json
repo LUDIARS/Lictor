@@ -1,0 +1,4 @@
+{
+  "prefix": "LICTOR",
+  "ioHelpers": ["cpp/src/win_text_win.cpp"]
+}

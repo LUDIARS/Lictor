@@ -11,7 +11,7 @@ namespace lictor::attach {
 
 namespace {
 
-constexpr int kCommandLineTimeoutMs = 5'000;
+[[maybe_unused]] constexpr int kCommandLineTimeoutMs = 5'000;
 
 // JS /\s/ (WhiteSpace + LineTerminator).
 bool js_space(char32_t c) {

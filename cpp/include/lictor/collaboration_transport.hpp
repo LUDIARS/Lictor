@@ -18,6 +18,7 @@
 namespace lictor {
 
 // AbortController / AbortSignal (shared flag).
+// Thread-safety: thread-safe
 class AbortFlag {
 public:
     AbortFlag() : f_(std::make_shared<std::atomic<bool>>(false)) {}

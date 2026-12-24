@@ -17,6 +17,8 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <tlhelp32.h>
+
+#include "win_text.hpp"
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -62,21 +64,8 @@ bool is_file(const fs::path& p) {
 #ifdef _WIN32
 namespace {
 
-std::wstring widen(std::string_view s) {
-    if (s.empty()) return {};
-    const int n = ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring out(static_cast<std::size_t>(n), L'\0');
-    ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
-    return out;
-}
-
-std::string narrow(std::wstring_view s) {
-    if (s.empty()) return {};
-    const int n = ::WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(n), '\0');
-    ::WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
+using win::narrow;
+using win::widen;
 
 // libuv quote_cmd_arg (MSVCRT argument rules).
 std::wstring quote_arg(const std::wstring& arg) {
@@ -200,6 +189,7 @@ WinProcess start_process(const std::string& file, const std::vector<std::string>
     SIZE_T attr_size = 0;
     ::InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
     std::vector<unsigned char> attr_buf(attr_size);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Win32 の不透明な属性リストをバイト列に置く (§C2.5)
     si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buf.data());
     ::InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &attr_size);
     ::UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit,

@@ -481,7 +481,7 @@ void run_wrapped(const std::vector<std::string>& args, const ProviderConfig& pro
     wd_opts.log = log_line;
     const auto submit_watchdog = std::make_shared<SubmitWatchdog>(create_submit_watchdog(wd_opts));
     const auto arm = [submit_watchdog](const std::string& source, const std::string& text) {
-        submit_watchdog->arm(SubmitWatchdogArmInfo{source, static_cast<double>(str::utf16_length(text))});
+        submit_watchdog->arm(SubmitWatchdogArmInfo{.source = source, .chars = static_cast<double>(str::utf16_length(text))});
     };
 
     // deliverInject is referenced by the startup gate before it is defined.

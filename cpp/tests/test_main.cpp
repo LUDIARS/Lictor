@@ -6,12 +6,15 @@
 #include <fstream>
 #include <sstream>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "lictor/js_json.hpp"
 #include "lictor/node_path.hpp"
+#include "lictor/numeric.hpp"
 #include "lictor/osc.hpp"
+#include "lictor/rt.hpp"
 #include "lictor/sidecar.hpp"
 #include "lictor/terminal.hpp"
 #include "lictor/text.hpp"
@@ -157,7 +160,8 @@ void node_cases(const char* path) {
                 const char32_t g = k < got.size() ? got[k] : 0, wt = k < want.size() ? want[k] : 0;
                 if (g != wt) {
                     char buf[48];
-                    std::snprintf(buf, sizeof buf, " @%zu got U+%04X want U+%04X", k, unsigned(g), unsigned(wt));
+                    std::snprintf(buf, sizeof buf, " @%zu got U+%04X want U+%04X", k, static_cast<unsigned>(g),
+                                  static_cast<unsigned>(wt));
                     diff = buf;
                     break;
                 }
@@ -174,6 +178,31 @@ void node_cases(const char* path) {
     // Array-index keys move to the front in ascending order, as in a JS object.
     eq(lictor::js_stringify(portus::Json::parse(R"({"b":1,"2":2,"a":3,"10":4,"01":5,"1":6})")),
        R"({"1":6,"2":2,"10":4,"b":1,"a":3,"01":5})", "index keys first");
+}
+
+void number_conversions() {
+    using lictor::parse_int;
+    check(parse_int<int>("07") == 7 && parse_int<int>("-5") == -5, "parse_int reads a whole decimal");
+    check(!parse_int<int>("") && !parse_int<int>("+5") && !parse_int<int>("5x") && !parse_int<int>("99999999999"),
+          "parse_int rejects empty, sign, trailing text and overflow");
+    check(lictor::checked_narrow<int>(std::size_t{3}) == 3, "checked_narrow keeps the value");
+    bool threw = false;
+    try {
+        (void)lictor::checked_narrow<unsigned char>(std::size_t{256});
+    } catch (const std::range_error&) {
+        threw = true;
+    }
+    check(threw, "checked_narrow throws when the value does not fit");
+
+    // Exponents on both sides go through parse_int after to_chars.
+    check(lictor::js_number_to_string(1e21) == "1e+21", "positive exponent");
+    check(lictor::js_number_to_string(1.5e-7) == "1.5e-7", "negative exponent");
+
+    using lictor::rt::parse_iso_ms;
+    check(parse_iso_ms("1970-01-01T09:00:00+09:00") == 0 && parse_iso_ms("1969-12-31T19:30:00-04:30") == 0,
+          "parse_iso_ms applies the offset");
+    check(!parse_iso_ms("1970-01-01T09:00:00+0a:00") && !parse_iso_ms("1970-01-01T09:00:00+09: 0"),
+          "parse_iso_ms rejects an offset with other characters");
 }
 
 void sidecar_routes() {
@@ -252,6 +281,7 @@ int main(int argc, char** argv) {
     }
     parity_cases(argv[1]);
     node_cases(argv[2]);
+    number_conversions();
     sidecar_routes();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

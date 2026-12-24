@@ -12,6 +12,7 @@
 
 namespace lictor {
 
+// Thread-safety: thread-safe
 class Terminal {
 public:
     using Sink = std::function<void(std::string_view)>;
