@@ -22,7 +22,9 @@ Response request(const std::string& url, const Request& req) {
         rt::Await a;
         res = portus::fetch(url, fr);
     } catch (const std::exception& e) {
-        throw NetworkError(std::string("fetch failed: ") + e.what());
+        const std::string_view what = e.what();
+        throw NetworkError(std::string("fetch failed: ") + e.what(),
+                           !what.starts_with("cannot connect to ") && !what.starts_with("cannot resolve "));
     }
     Response out;
     out.status = res.status;

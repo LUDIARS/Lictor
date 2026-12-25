@@ -11,7 +11,7 @@
 
 namespace lictor {
 
-// resolveSafe: the absolute path, or the error message.
+// resolveSafe: the absolute path, or the error message. Refuses a path whose links lead out of cwd.
 std::expected<std::string, std::string> resolve_safe(const std::string& cwd, const std::string& p);
 
 // fsRead -> {path, bytes, truncated, content} | {error}
@@ -22,8 +22,10 @@ Json fs_list(const std::string& cwd, const std::string& p);
 struct FsGrepOptions {
     std::optional<std::string> path;
     std::optional<std::string> flags;
+    int deadline_ms = 4'000;  // past it: the hits so far, truncated
 };
-// fsGrep -> {hits: [{file, line, text}], files_scanned, truncated} | {error}
+// fsGrep -> {hits: [{file, line, text}], files_scanned, truncated} | {error}. Touches no shared state,
+// so a caller may run it without the js lock.
 Json fs_grep(const std::string& cwd, const std::string& pattern, const FsGrepOptions& opts = {});
 
 // isFsError (a JSON object carrying "error").

@@ -17,6 +17,10 @@
 
 namespace lictor {
 
+// How long the sidecar waits for one Concordia call it relays (spec/interface/sidecar-relay.md).
+// Past it the outcome is unknown: the request may still take effect, so it is not sent again.
+inline constexpr int kRelayTimeoutMs = 2'000;
+
 struct ConcordiaConfig {
     std::string host;
     int port = 0;
@@ -36,8 +40,21 @@ struct RegisteredSession {
 // Thrown by every ConcordiaClient call on HTTP failure ("Concordia <M> <path>: HTTP ...").
 class ConcordiaError : public std::runtime_error {
 public:
-    using std::runtime_error::runtime_error;
+    enum class Kind {
+        rejected,         // Concordia answered 4xx
+        unavailable,      // nothing was done: no connection, or a read without an answer
+        outcome_unknown,  // sent, but no usable answer: it may have taken effect
+    };
+    ConcordiaError(Kind kind, const std::string& message, int status = 0, std::string word = "")
+        : std::runtime_error(message), kind(kind), status(status), word(std::move(word)) {}
+    const Kind kind;
+    const int status;        // the 4xx of a rejection, otherwise 0
+    const std::string word;  // the `error` of a rejection, or ""
 };
+
+// The error for a non-2xx answer to `method` `path`.
+ConcordiaError concordia_response_error(const std::string& method, const std::string& path, int status,
+                                        const std::string& body);
 
 using WsMessageHandler = std::function<void(const Json& msg)>;
 
@@ -64,14 +81,14 @@ public:
     http::Headers session_auth_headers(const std::optional<std::string>& session_id = std::nullopt) const;
     std::optional<Json> unregister(const std::string& id);  // nullopt on any failure
     void report_session_end_done(const std::string& id);
-    void patch_session(const std::string& id, const SessionPatch& patch);
+    void patch_session(const std::string& id, const SessionPatch& patch, int timeout_ms = 0);
     Json add_working_target(const std::string& id, const std::string& repo, const std::string& branch);
     PendingTasksResponse pending_tasks(const std::string& id);
     void stat(const std::string& id, const Json& payload);
-    Json chat(const ConcordiaChatPayload& payload);
+    Json chat(const ConcordiaChatPayload& payload, int timeout_ms = kRelayTimeoutMs);
     DiscordChannels discord_channels(const std::string& id);
     Json report_append(const std::string& id, const std::string& role, const std::string& monologue);
-    Json event(const std::string& id, const ConcordiaEventPayload& payload);
+    Json event(const std::string& id, const ConcordiaEventPayload& payload, int timeout_ms = 0);
     Json inquiry(const ConcordiaInquiryPayload& payload);
     Json bind_implementation(const std::string& id, const std::string& cwd, const std::string& task);
     Json control_implementation_service(const std::string& id, const std::string& service_code, const std::string& action,
@@ -103,7 +120,7 @@ private:
     Json read_reply(const http::Response& res, const std::string& method, const std::string& path,
                     bool diagnose_missing_report, const std::optional<std::string>& owner_stamp = std::nullopt) const;
     ConcordiaProxyResponse proxy_session_post(const std::string& id, const std::string& path, Json payload,
-                                              const char* id_field);
+                                              const char* id_field, int timeout_ms);
 
     std::optional<std::string> session_id_;
     std::optional<std::string> session_secret_;  // memory only: never log or return it

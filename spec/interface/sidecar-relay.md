@@ -20,14 +20,12 @@ status: draft
 | HTTP | `error` | 条件 | 再試行 | 復旧 |
 |---|---|---|---|---|
 | 503 | 登録が無い文 | Concordia に登録していない | 不可 | 中継を使わない |
-| 相手の 4xx | 相手の `error` の語 | 相手が断った | 不可 | 要求を直す |
-| 502 | `concordia_unavailable` | つながらない。要求は届いていない | 可 | 間を空けて送り直す |
-| 502 | `concordia_outcome_unknown` | 送った後に切れた、期限を過ぎた | 不可 | 相手の側で確かめてから決める |
+| 相手の 4xx | 相手の `error` の文字列 (200 文字まで)。無ければ `concordia_rejected` | 相手が断った | 不可 | 要求を直す |
+| 502 | `concordia_unavailable` | つながらない。要求は届いていない。読むだけの要求では、答えが無かったときも含む | 可 | 間を空けて送り直す |
+| 502 | `concordia_outcome_unknown` | 送った後に切れた、期限を過ぎた、相手が 5xx を返した | 不可 | 相手の側で確かめてから決める |
 
 現物との差 (2026-12-25、19856b0):
 
-- `relay.chat.send`、`relay.report.append`、`relay.event.send`、`relay.conflict.read` は、相手への要求に期限が無く、既定の 10 分まで待つ。
-- 相手の 4xx と切断を、どちらも 500 にする。上の表の 502 の二つの語は、まだ無い。
 - C++ 版の Concordia には、ここで中継する口の多くが無い。[Concordia クライアント契約](concordia-client.md#c-版の-concordia-との突き合わせ)を見る。
 
 ## relay.chat.send
@@ -49,8 +47,6 @@ status: draft
 | `attachment_paths` | 文字列の配列 | 任意 | 同じ PC の絶対パス |
 
 応答は Concordia の応答をそのまま返す。`session_id` と Discord の channel の id は sidecar が付ける。
-
-現物との差: `attachment_paths` に文字列でない値が混じると、断らずに添付なしで投稿する。
 
 | 入力・状況 | 期待結果 |
 |---|---|
@@ -141,8 +137,6 @@ status: draft
 | 502 | `collaboration_unavailable` | 確かめる段で届かない。送っていない | 可 |
 | 502 | `collaboration_send_outcome_unknown_do_not_resend`、`collaboration_outcome_unknown` | 送った後が分からない | 不可 |
 
-現物との差: Concordia への 1 回の待ちが 8 秒なので、最長 16 秒かかる。
-
 | 入力・状況 | 期待結果 |
 |---|---|
 | 知らない項目を含む | 400。送らない |
@@ -176,9 +170,7 @@ status: draft
 | `waitMs` | 3000 |
 
 要求は JSON の object。`session_id` は sidecar が上書きする。相手の status と本文をそのまま返す。object でなければ 400、
-中継に失敗したら 502 `concordia_proxy_failed`。
-
-現物との差: なし。TS 版と C++ 版 (PR #9 で追加、8d1ef05) は同じ動きをする。
+中継の失敗は、この文書の初めの表のとおり。
 
 | 入力・状況 | 期待結果 |
 |---|---|
@@ -324,8 +316,6 @@ cloud-work-run
 要求は `message` (文字列)、`cwd`、`claude_session_id`。応答は `{"ok":true,"kind":"permission"|"unknown"|…,"matched":真偽,"posted":真偽,"request_id":文字列か null}`。
 `posted` は、出すことに決めたかを表す。出し損ねは許可の記録に残す。
 
-現物との差: カードを出し終わるまで答えず、Concordia への要求に期限が無い。3 秒を超えるとフックは先に終わり、処理の枠だけが残る。
-
 | 入力・状況 | 期待結果 |
 |---|---|
 | 許可を待つ文 | 200。`kind` は `permission` |
@@ -362,8 +352,6 @@ cloud-work-run
 要求は `files` (絶対パスの配列、1 件以上) と `caption`。応答は `{"ok":true,"relayed":件数,"message":…}`。
 添付を断られたときだけ、パスを伏せた文だけの投稿を 1 回出し、502 `{"ok":false,"error":"…"}` を返す。結果が分からないときは、
 文だけの投稿も出さない。
-
-現物との差: 投稿に期限が無い。結果が分からないとき (切断、期限切れ) にも文だけの投稿を出すので、同じ知らせが二つ並びうる。
 
 | 入力・状況 | 期待結果 |
 |---|---|

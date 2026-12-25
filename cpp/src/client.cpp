@@ -28,8 +28,12 @@ namespace {
 
 // Allow the sidecar's upstream deadline to produce a reply before the CLI gives up.
 constexpr int kPrSubmitDeadlineMs = 120'000;
-// http.request has no deadline of its own; Portus needs one.
-constexpr int kNoDeadlineMs = 24 * 60 * 60 * 1000;
+// Each is longer than the sidecar's own wait for the same work, so its answer arrives first.
+constexpr int kRequestDeadlineMs = 15'000;
+constexpr int kBindDeadlineMs = 40'000;
+constexpr int kReviewDeadlineMs = 130'000;
+constexpr int kServiceDeadlineMs = 160'000;
+constexpr int kWorktreeDeadlineMs = 200'000;
 
 bool is_pr_submit_response_loss_code(const std::string& code) {
     return code == "ABORT_ERR" || code == "ECONNRESET" || code == "ETIMEDOUT" || code == "EPIPE" ||
@@ -57,13 +61,10 @@ struct ResponseLite {
 };
 
 // Map a Portus fetch failure onto the error Node's http.request would raise.
-RequestError node_error(const std::string& port, const std::string& what, bool deadline_hit) {
+RequestError node_error(const std::string& port, const std::string& what) {
     if (str::starts_with(what, "cannot connect to "))
         return RequestError("connect ECONNREFUSED 127.0.0.1:" + port, "ECONNREFUSED");
-    if (what == "timeout") {
-        if (deadline_hit) return RequestError("The operation was aborted", "ABORT_ERR");
-        return RequestError("read ETIMEDOUT", "ETIMEDOUT");
-    }
+    if (what == "timeout") return RequestError("The operation was aborted", "ABORT_ERR");
     if (what == "connection reset" || what == "connection closed before response" || what == "response truncated" ||
         what == "connection closed while sending")
         return RequestError("socket hang up", "ECONNRESET");
@@ -71,21 +72,22 @@ RequestError node_error(const std::string& port, const std::string& what, bool d
 }
 
 ResponseLite request(const std::string& port, const std::string& method, const std::string& path,
-                     const std::optional<std::string>& body = std::nullopt, int deadline_ms = 0) {
+                     const std::optional<std::string>& body = std::nullopt,
+                     int deadline_ms = kRequestDeadlineMs) {
     portus::FetchRequest fr;
     fr.method = method;
     if (body) {
         fr.headers.push_back({"content-type", "application/json"});
         fr.body = *body;  // Portus sets content-length from the body
     }
-    fr.timeout_ms = deadline_ms > 0 ? deadline_ms : kNoDeadlineMs;
+    fr.timeout_ms = deadline_ms;
     fr.max_response_bytes = 64 * 1024 * 1024;
     portus::FetchResponse res;
     try {
         rt::Await a;
         res = portus::fetch("http://127.0.0.1:" + port + path, fr);
     } catch (const std::exception& e) {
-        throw node_error(port, e.what(), deadline_ms > 0);
+        throw node_error(port, e.what());
     }
     // Buffer.concat(chunks).toString("utf8")
     return ResponseLite{res.status, encode_utf8(decode_utf8_lossy(res.body))};
@@ -105,8 +107,9 @@ void post_json(const std::string& port, const std::string& path, const Json& pay
     if (r.status != 200) throw_http(r);
 }
 
-std::string post_json_text(const std::string& port, const std::string& path, const Json& payload) {
-    return check_post_reply(request(port, "POST", path, js::stringify(payload)));
+std::string post_json_text(const std::string& port, const std::string& path, const Json& payload,
+                           int deadline_ms = kRequestDeadlineMs) {
+    return check_post_reply(request(port, "POST", path, js::stringify(payload), deadline_ms));
 }
 
 void post_no_body(const std::string& port, const std::string& path) {
@@ -191,7 +194,7 @@ const char* const kWtUsage =
 int cmd_worktree(const std::string& port, std::span<const std::string> rest) {
     const auto payload = structor::build_worktree_cli_request(rest, platform::current_dir());
     if (!payload) return usage(kWtUsage);
-    const auto reply = request(port, "POST", "/v1/worktree", js::stringify(payload->to_json()));
+    const auto reply = request(port, "POST", "/v1/worktree", js::stringify(payload->to_json()), kWorktreeDeadlineMs);
     out(reply.body + "\n");
     if (reply.status == 200) return 0;
     return reply.status == 409 ? 3 : reply.status == 400 ? 2 : 1;
@@ -212,7 +215,9 @@ int cmd_implement(const std::string& port, std::span<const std::string> rest) {
             else return usage(kUsage);
         }
         if (task.empty()) return usage(kUsage);
-        out(post_json_text(port, "/v1/implementation-tools/bind", Json::object({{"cwd", cwd}, {"task", task}})) + "\n");
+        out(post_json_text(port, "/v1/implementation-tools/bind", Json::object({{"cwd", cwd}, {"task", task}}),
+                           kBindDeadlineMs) +
+            "\n");
         return 0;
     }
     if (has_op && op == "service") {
@@ -230,11 +235,11 @@ int cmd_implement(const std::string& port, std::span<const std::string> rest) {
         }
         Json payload = Json::object({{"service_code", *service_code}, {"action", *action}});
         if (note && !note->empty()) payload.set("note", *note);
-        out(post_json_text(port, "/v1/implementation-tools/service", payload) + "\n");
+        out(post_json_text(port, "/v1/implementation-tools/service", payload, kServiceDeadlineMs) + "\n");
         return 0;
     }
     if (has_op && op == "review" && more.empty()) {
-        out(post_json_text(port, "/v1/implementation-tools/review", Json::object()) + "\n");
+        out(post_json_text(port, "/v1/implementation-tools/review", Json::object(), kReviewDeadlineMs) + "\n");
         return 0;
     }
     return usage("lictor cli implement <begin|service|review>");
@@ -522,7 +527,7 @@ int dispatch(std::span<const std::string> args) {
     }
     err("lictor cli: unknown subcommand '" + (sub ? s : std::string("(none)")) + "'.\n" +
         "Available: title, title-auto, rename, meta, health, session, chat, event, conflicts, skill, task, "
-        "implement, pr, state, version.\n");
+        "implement, pr, wt, state, slash, keys, answer, version.\n");
     throw Exit{2};
 }
 

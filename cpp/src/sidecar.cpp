@@ -1,6 +1,8 @@
 // Domain: session-coordination
 #include "lictor/sidecar.hpp"
 
+#include <atomic>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <mutex>
@@ -73,6 +75,16 @@ Reply write_json(int status, const Json& body) {
 }
 
 Reply error(int status, const std::string& message) { return write_json(status, Json::object({{"error", message}})); }
+
+// A relay that Concordia did not carry out (spec/interface/sidecar-relay.md).
+Reply relay_error(const ConcordiaError& e) {
+    switch (e.kind) {
+        case ConcordiaError::Kind::rejected: return error(e.status, e.word.empty() ? "concordia_rejected" : e.word);
+        case ConcordiaError::Kind::unavailable: return error(502, "concordia_unavailable");
+        case ConcordiaError::Kind::outcome_unknown: break;
+    }
+    return error(502, "concordia_outcome_unknown");
+}
 
 struct JsonResult {
     bool ok = false;
@@ -164,6 +176,38 @@ std::string default_author_label(const SidecarContext& ctx) {
 constexpr const char* kNoPty = "pty not available — sidecar not wrapping a claude session";
 constexpr const char* kNoConcordia = "Concordia not registered for this session";
 
+// Threads that run handlers, and how many of them may wait on another service or a child process at
+// once. The rest stay free for health and local reads, which must answer while others wait.
+constexpr int kWorkerThreads = 12;
+constexpr int kMaxWaiting = 8;
+constexpr int kSendFileTimeoutMs = 8'000;  // the hook waits 15 s
+
+// Routes that wait on Concordia or Structor before they answer, or search files for seconds.
+bool waits_on_others(const std::string& method, const std::string& path) {
+    if (method == "GET") return str::starts_with(path, "/v1/conflicts") || str::starts_with(path, "/v1/fs/grep");
+    if (method != "POST") return false;
+    static constexpr std::string_view kPaths[] = {
+        "/v1/chat", "/v1/report", "/v1/event", "/v1/lictor/task", "/v1/pr/submit", "/v1/worktree",
+        "/v1/internal/ask-question", "/v1/internal/send-file",
+        "/v1/delegation/invoke", "/v1/cloud-work/runs", "/v1/taskflow/tasks"};
+    return std::find(std::begin(kPaths), std::end(kPaths), path) != std::end(kPaths) ||
+           str::starts_with(path, "/v1/collaboration/") || str::starts_with(path, "/v1/implementation-tools/");
+}
+
+// One of the kMaxWaiting places, for as long as this object lives.
+class WaitingPlace {
+public:
+    explicit WaitingPlace(std::atomic<int>& count) : count_(count), taken_(count.fetch_add(1) < kMaxWaiting) {}
+    ~WaitingPlace() { count_.fetch_sub(1); }
+    WaitingPlace(const WaitingPlace&) = delete;
+    WaitingPlace& operator=(const WaitingPlace&) = delete;
+    explicit operator bool() const { return taken_; }
+
+private:
+    std::atomic<int>& count_;
+    bool taken_;
+};
+
 bool registered(const SidecarContext& ctx) { return ctx.concordia && ctx.session_id && !ctx.session_id->empty(); }
 
 }  // namespace
@@ -174,6 +218,7 @@ struct Sidecar::Impl {
     std::unique_ptr<portus::HttpServer> server;
     std::mutex close_mu;
     bool closed = false;
+    std::atomic<int> waiting = 0;
 
     Reply handle(RequestContext& rc);
     Reply handle_collaboration(RequestContext& rc, const std::string& url, const std::string& method);
@@ -383,14 +428,14 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         chat.scope = str_of(p, "scope");
         if (const Json* r = field(p, "in_reply_to"); r && r->is_number()) chat.in_reply_to = r->as_number();
         chat.discord_channel_id = resolve_discord_channel_id(c, *channel);
-        if (const Json* a = field(p, "attachment_paths"); a && a->is_array()) {
+        if (const Json* a = field(p, "attachment_paths"); a && !a->is_null()) {
+            // Posting without the files would hide the mistake from the caller.
+            const auto is_string = [](const Json& e) { return e.is_string(); };
+            if (!a->is_array() || !std::all_of(a->items().begin(), a->items().end(), is_string))
+                return error(400, "attachment_paths must be an array of strings");
             std::vector<std::string> paths;
-            bool all = true;
-            for (const auto& e : a->items()) {
-                if (!e.is_string()) all = false;
-                else paths.push_back(e.as_string());
-            }
-            if (all) chat.attachment_paths = std::move(paths);
+            for (const auto& e : a->items()) paths.push_back(e.as_string());
+            chat.attachment_paths = std::move(paths);
         }
         const Json reply = c.concordia->chat(chat);
         return write_json(200, reply);
@@ -428,7 +473,7 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         ev.kind = *kind;
         if (const Json* pl = field(body.value, "payload")) ev.payload = *pl;
         if (const Json* ts = field(body.value, "ts"); ts && ts->is_number()) ev.ts = ts->as_number();
-        return write_json(200, c.concordia->event(*c.session_id, ev));
+        return write_json(200, c.concordia->event(*c.session_id, ev, kRelayTimeoutMs));
     }
 
     if (method == "GET" && url == "/v1/skill") {
@@ -455,7 +500,12 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
 
     if (method == "DELETE" && str::starts_with(url, "/v1/skill/")) {
         if (!c.injector) return error(503, "skill injector not initialized");
-        const std::string name = decode_uri_component(std::string_view(url).substr(10));
+        std::string name;
+        try {
+            name = decode_uri_component(std::string_view(url).substr(10));
+        } catch (const std::exception&) {
+            return error(400, "skill name is not a valid URI component");
+        }
         const bool ok = c.injector->delete_skill(name);
         return write_json(ok ? 200 : 404, Json::object({{"ok", ok}}));
     }
@@ -576,6 +626,8 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
                 : url == "/v1/cloud-work/runs" ? c.concordia->proxy_cloud_work_run(*c.session_id, body.value)
                                                : c.concordia->proxy_taskflow_task(*c.session_id, body.value);
             return write_json(reply.status, reply.body);
+        } catch (const ConcordiaError&) {
+            throw;  // answered as every relay is
         } catch (...) {
             return error(502, "concordia_proxy_failed");
         }
@@ -622,7 +674,12 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         FsGrepOptions o;
         o.path = query_param(rc, "path");
         o.flags = query_param(rc, "flags");
-        const Json out = fs_grep(c.meta.cwd, query_param(rc, "pattern").value_or(""), o);
+        const std::string cwd = c.meta.cwd;
+        const std::string pattern = query_param(rc, "pattern").value_or("");
+        const Json out = [&] {
+            rt::Await a;  // a search may take seconds; other requests go on
+            return fs_grep(cwd, pattern, o);
+        }();
         return write_json(is_fs_error(out) ? 400 : 200, out);
     }
 
@@ -705,11 +762,17 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
             ConcordiaChatPayload p = base;
             p.text = build_send_file_text(*relay);
             p.attachment_paths = relay->files;
-            const Json reply = c.concordia->chat(p);
+            const Json reply = c.concordia->chat(p, kSendFileTimeoutMs);
             return write_json(200, Json::object({{"ok", true},
                                                  {"relayed", static_cast<double>(relay->files.size())},
                                                  {"message", reply}}));
-        } catch (const std::exception& e) {
+        } catch (const ConcordiaError& e) {
+            // Only a refusal proves that nothing was posted. Otherwise a second post could repeat the first.
+            if (e.kind != ConcordiaError::Kind::rejected)
+                return write_json(502, Json::object({{"ok", false},
+                                                     {"error", e.kind == ConcordiaError::Kind::unavailable
+                                                                   ? "concordia_unavailable"
+                                                                   : "concordia_outcome_unknown"}}));
             const std::string reason = describe_send_file_relay_failure(e.what());
             try {
                 ConcordiaChatPayload p = base;
@@ -737,7 +800,8 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
 
     if (method == "POST" && url == "/v1/internal/force-exit") {
         auto body = read_json(rc);
-        const Json* imm = body.ok ? field(body.value, "immediate") : nullptr;
+        if (!body.ok) return error(400, body.error);
+        const Json* imm = field(body.value, "immediate");
         const bool immediate = imm && *imm == Json(true);
         if (c.request_graceful_exit) {
             c.request_graceful_exit(immediate);
@@ -820,6 +884,10 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
     popts.pending = ctx->permission_pending;
     popts.audit = ctx->permission_audit;
     popts.notifications = ctx->notification_permissions;
+    // The hook gives up after 3 s, so it is answered before the card is posted.
+    popts.defer_post = [owner = std::weak_ptr<Sidecar::Impl>(impl)](std::function<void()> post) {
+        if (auto self = owner.lock()) rt::spawn([self, post = std::move(post)] { post(); });
+    };
     impl->permissions = std::make_unique<PermissionRuntime>(std::move(host), std::move(popts));
 
     portus::HttpServerOptions options;
@@ -830,9 +898,13 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
     portus::Handler h = [wimpl](RequestContext& rc) -> Reply {
         auto self = wimpl.lock();
         if (!self) return error(503, "sidecar closed");
+        std::optional<WaitingPlace> place;
+        if (waits_on_others(rc.method, rc.path) && !place.emplace(self->waiting)) return error(503, "relay_busy");
         rt::JsScope js;
         try {
             return self->handle(rc);
+        } catch (const ConcordiaError& e) {
+            return relay_error(e);
         } catch (const std::exception& e) {
             return error(500, e.what());
         } catch (...) {
@@ -848,7 +920,7 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
         }
     }
     options.max_body_bytes = 1024 * 1024;
-    options.worker_threads = 4;
+    options.worker_threads = kWorkerThreads;
     // Loopback guard first, before any handler.
     options.middlewares.push_back([](RequestContext& rc, const portus::Next& next) -> Reply {
         if (!is_loopback_peer(rc.remote_addr)) return Reply(403, "{\"error\":\"loopback only\"}");

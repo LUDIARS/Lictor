@@ -32,14 +32,18 @@ Json frame_to_json(const Frame& frame);
 using PreviewJson = std::function<std::string(const Json& value)>;
 
 // readRecent / readRecentFromFile result.
+// The size of the entries in one answer. Older entries are left out to fit.
+inline constexpr std::size_t kMaxTranscriptBytes = 1000 * 1000;
+
 struct TranscriptReadResult {
     std::optional<std::string> path;
     bool available = false;
     double total_lines = 0;
     double returned = 0;
+    bool truncated = false;  // older entries were left out to fit kMaxTranscriptBytes
     std::optional<std::vector<Frame>> frames;  // raw=false
     std::optional<std::vector<Json>> lines;    // raw=true
-    // { path, available, total_lines, returned, frames | lines }
+    // { path, available, total_lines, returned, truncated, frames | lines }
     Json to_json() const;
 };
 
@@ -114,6 +118,8 @@ struct CodexBindDecision {
 };
 CodexBindDecision decide_codex_initial_bind(std::span<const CodexBindCandidate> candidates);
 
+// Leaves out the oldest entries until the rest fit in max_bytes of JSON.
+void keep_newest(TranscriptReadResult& r, std::size_t max_bytes);
 TranscriptReadResult read_recent_from_file(const std::optional<std::string>& jsonl_path, double limit, bool raw);
 
 // `<path>.lictor-claim` exclusive create. stale_ms nullopt = STALE_CLAIM_MS.
