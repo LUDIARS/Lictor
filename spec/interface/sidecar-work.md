@@ -143,13 +143,34 @@ service-operate
 
 | 項目 | 内容 |
 |---|---|
-| 今の口 | Concordia の同じ path へ中継し、終わるまで答えない。応答は 200 で `{ok, reason?, control?}`。Lictor は最長 150 秒待つ (Concordia は 120 秒であきらめる) |
+| 今の口 | Lictor が段を順に行い、終わるまで答えない (Excubitor を最長 31 分待つ)。応答は次の表 |
 | 今の相手 | 中の AI (`lictor cli implement service`) |
-| 変わること | 手順を Lictor の中へ移し (2026-12-22 の決定。Concordia の `spec/plan/2026-12-22-lictor-execution-side.md` の L1)、段ごとに返す。Concordia が 120 秒であきらめてビルドの結果を失うことが無くなる |
-| 並べて動かす間 | 運び方が決まるまで今の口と今の応答の形を残す。`claim` と `reason` の新しい語は、今の応答に足してよい |
+| 変わること | 段ごとに `pending` と push で返す |
+| 並べて動かす間 | 運び方が決まるまで、今の口と今の応答の形を残す |
 
-C++ 版の Concordia には `POST /v1/implementation-tools/service` が無いので、手順の移動は Concordia を C++ 版へ替える前に要る。
-宣言の口は `CONCORDIA_WORKFLOW_TEST_ENABLED=1` でないと 409 `workflow_disabled` を返し、`testing-claim-unavailable` になる。
+今の口の応答は、どれも 200 で `{ok, reason?, conflicts?, control?, claim?}`。`control` は Excubitor の応答をそのまま入れる。
+
+| `reason` | 条件 | 復旧 |
+|---|---|---|
+| `testing_claim_conflict` | ほかのセッションが同じサービスを試している。相手は `conflicts` に入る。操作はしていない | 相手と調整する |
+| `testing_claim_unavailable` | 宣言を出せない (断られた、答えが無い)。操作はしていない | Concordia を確かめる |
+| `service_not_found` | カタログに無い | コードを確かめる |
+| `excubitor_unreachable` | Excubitor につながらない。操作はしていない | Excubitor を確かめる |
+| `excubitor_failed` | Excubitor が失敗を返した。`control` に理由 | `control` を見る |
+| `excubitor_outcome_unknown` | 頼んだ後に答えが無い。動いたかもしれない | サービスの状態を見てから決める |
+| `operation_in_progress` | このセッションの前の操作がまだ終わっていない | 終わりを待つ |
+
+| `claim` | 意味 |
+|---|---|
+| `released` | 宣言を外した |
+| `release_failed` | 30 秒試したが外せなかった。宣言は 60 分で切れる |
+| `unrecorded` | Concordia が止まっていたので、宣言なしで `start` した |
+
+- Excubitor の場所は、環境変数 `CONCORDIA_EXCUBITOR_URL`、`EXCUBITOR_URL` の順に見て、無ければ `http://127.0.0.1:17332`。
+- Excubitor の記録には `x-excubitor-actor: lictor:<session id>` で、どのセッションの操作かを残す。
+- Lictor が先に終わるときは、操作の終わりを待たずに 503 `sidecar closed` を返す。宣言は 60 分で切れる。
+- TS 版は、これまでどおり Concordia の同じ path へ中継する。C++ 版の Concordia には、その口が無い。
+- 宣言の口は、C++ 版の Concordia では `CONCORDIA_WORKFLOW_TEST_ENABLED=1` でないと 409 `workflow_disabled` を返し、`testing_claim_unavailable` になる。
 
 ## work.review.submit
 

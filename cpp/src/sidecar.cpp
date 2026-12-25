@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <mutex>
 
 #include "lictor/ask_question_relay.hpp"
@@ -19,6 +20,7 @@
 #include "lictor/rt.hpp"
 #include "lictor/runtime_model_effort.hpp"
 #include "lictor/send_file_relay.hpp"
+#include "lictor/service_operation.hpp"
 #include "lictor/structor/structor_runner.hpp"
 #include "lictor/structor/worktree_request.hpp"
 #include "lictor/version.hpp"
@@ -180,6 +182,8 @@ constexpr const char* kNoConcordia = "Concordia not registered for this session"
 // once. The rest stay free for health and local reads, which must answer while others wait.
 constexpr int kWorkerThreads = 12;
 constexpr int kMaxWaiting = 8;
+constexpr int kClosePollMs = 250;
+constexpr std::size_t kMaxServiceCode = 64;  // Concordia's limit
 constexpr int kSendFileTimeoutMs = 8'000;  // the hook waits 15 s
 
 // Routes that wait on Concordia or Structor before they answer, or search files for seconds.
@@ -212,17 +216,40 @@ bool registered(const SidecarContext& ctx) { return ctx.concordia && ctx.session
 
 }  // namespace
 
-struct Sidecar::Impl {
+struct Sidecar::Impl : std::enable_shared_from_this<Sidecar::Impl> {
     std::shared_ptr<SidecarContext> ctx;
     std::unique_ptr<PermissionRuntime> permissions;
     std::unique_ptr<portus::HttpServer> server;
     std::mutex close_mu;
     bool closed = false;
     std::atomic<int> waiting = 0;
+    std::atomic<bool> closing = false;
+    bool operating = false;  // under the js lock
+
+    // Answers when the operation has ended, or when the sidecar closes: a build must not keep Lictor alive.
+    Reply operate(const ServiceOperation& operation);
 
     Reply handle(RequestContext& rc);
     Reply handle_collaboration(RequestContext& rc, const std::string& url, const std::string& method);
 };
+
+Reply Sidecar::Impl::operate(const ServiceOperation& operation) {
+    // Dropping a declaration drops all of this session's for the service, so operations must not overlap.
+    if (operating) return write_json(200, Json::object({{"ok", false}, {"reason", "operation_in_progress"}}));
+    operating = true;
+    const std::string excubitor = ctx->excubitor_url.value_or(excubitor_base_url(proc::current_env()));
+    const auto result = rt::async([self = shared_from_this(), concordia = ctx->concordia, excubitor, operation] {
+        struct Done {
+            Impl& impl;
+            ~Done() { impl.operating = false; }
+        } done{*self};
+        return operate_service(*concordia, excubitor, operation);
+    });
+    while (!closing) {
+        if (const auto out = result.get_for(kClosePollMs)) return write_json(200, *out);
+    }
+    return error(503, "sidecar closed");
+}
 
 Reply Sidecar::Impl::handle_collaboration(RequestContext& rc, const std::string& url, const std::string& method) {
     SidecarContext& c = *ctx;
@@ -583,9 +610,10 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
             return error(400, "action must be start, stop, or restart");
         const Json* note = field(body.value, "note");
         if (note && !note->is_string()) return error(400, "note must be a string when provided");
-        return write_json(200, c.concordia->control_implementation_service(
-                                   *c.session_id, *code, *action,
-                                   note ? std::optional<std::string>(note->as_string()) : std::nullopt));
+        if (str::utf16_length(str::trim(*code)) > kMaxServiceCode) return error(400, "service_code must be at most 64 characters");
+        ServiceOperation operation{*c.session_id, str::trim(*code), *action, std::nullopt, c.task_state.branch};
+        if (note) operation.note = note->as_string();
+        return operate(operation);
     }
 
     if (method == "POST" && url == "/v1/implementation-tools/review") {
@@ -841,6 +869,7 @@ void Sidecar::close() {
     std::lock_guard lock(impl->close_mu);
     if (impl->closed) return;
     impl->closed = true;
+    impl->closing = true;
     // No keystrokes from answers that arrive after the stop.
     impl->permissions->dispose();
     try {

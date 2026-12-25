@@ -119,6 +119,7 @@ target_sources(lictor_core PRIVATE
     src/hook_post.cpp
     src/http.cpp
     src/implementation_bind.cpp
+    src/service_operation.cpp
     src/initial_prompt.cpp
     src/initial_prompt_echo.cpp
     src/inject_origin.cpp
@@ -247,7 +248,7 @@ target_link_libraries(lictor-cpp PRIVATE lictor_core ludiars_cxx_usage ludiars_c
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp)
+    add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp tests/test_service_operation.cpp)
     target_link_libraries(lictor_tests PRIVATE lictor_core ludiars_cxx_usage ludiars_cxx_warnings)
     ludiars_cxx_mark_warnings_compliant(lictor_tests)
     add_test(NAME lictor_tests

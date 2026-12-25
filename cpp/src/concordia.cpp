@@ -21,8 +21,8 @@ constexpr int kSessionEndDoneTimeoutMs = 5000;
 // unregister runs on the wrapper's exit path; a stuck Concordia must not keep it alive.
 constexpr int kUnregisterTimeoutMs = 5000;
 // Work Concordia does before it answers. Each is longer than Concordia's own limit on the same work
-// (120 s for a service, 90 s for a review), so its answer arrives first.
-constexpr int kServiceTimeoutMs = 150'000;
+// (90 s for a review), so its answer arrives first.
+constexpr int kTestingTimeoutMs = 5'000;
 constexpr int kReviewTimeoutMs = 120'000;
 constexpr int kDelegationTimeoutMs = 120'000;
 constexpr int kCloudWorkTimeoutMs = 300'000;
@@ -227,11 +227,15 @@ Json ConcordiaClient::bind_implementation(const std::string& id, const std::stri
     return request_implementation_bind(cfg.base_url, id, cwd, task, session_auth_headers(id));
 }
 
-Json ConcordiaClient::control_implementation_service(const std::string& id, const std::string& service_code,
-                                                     const std::string& action, const std::optional<std::string>& note) {
-    Json body = Json::object({{"session_id", id}, {"service_code", service_code}, {"action", action}});
-    if (note) body.set("note", *note);
-    return fetch_json("POST", "/v1/implementation-tools/service", body, kServiceTimeoutMs);
+Json ConcordiaClient::testing_claim(const std::string& id, const std::string& service,
+                                    const std::optional<std::string>& branch, const std::string& note) {
+    return fetch_json("POST", "/v1/testing/claim",
+                      Json::object({{"session_id", id}, {"service", service}, {"branch", json_opt_string(branch)}, {"note", note}}),
+                      kTestingTimeoutMs);
+}
+
+void ConcordiaClient::testing_release(const std::string& id, const std::string& service) {
+    fetch_json("POST", "/v1/testing/release", Json::object({{"session_id", id}, {"service", service}}), kTestingTimeoutMs);
 }
 
 Json ConcordiaClient::submit_implementation_review(const std::string& id) {
