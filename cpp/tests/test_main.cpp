@@ -307,6 +307,7 @@ void sidecar_routes() {
     {
         std::lock_guard lock(mu);
         check(typed == "ab\r", "keys drop Ctrl-C");
+        typed.clear();
     }
 
     // Body cap: 64 KiB, answered as the TS does (400 "body too large").
@@ -316,6 +317,30 @@ void sidecar_routes() {
     check(lictor::is_loopback_peer("127.0.0.1") && lictor::is_loopback_peer("::1") &&
               lictor::is_loopback_peer("::ffff:127.0.0.1") && !lictor::is_loopback_peer("10.0.0.2"),
           "loopback predicate");
+
+    // Only programs on this PC may call: any Origin, or a Host that is not a loopback name, is refused.
+    using lictor::request_refusal;
+    check(!request_refusal(std::nullopt, "127.0.0.1:4321") && !request_refusal(std::nullopt, "LocalHost:4321") &&
+              !request_refusal(std::nullopt, "localhost"),
+          "loopback Host without Origin passes");
+    for (const char* host : {"example.test:4321", "127.0.0.1.example.test", "localhost:4321x", "", "[::1]:4321"})
+        check(request_refusal(std::nullopt, host) == "host_not_allowed", std::string("Host is refused: ") + host);
+    check(request_refusal(std::nullopt, std::nullopt) == "host_not_allowed", "a missing Host is refused");
+    for (const char* origin : {"https://example.test", "null", ""})
+        check(request_refusal(origin, "127.0.0.1:4321") == "origin_not_allowed", std::string("Origin is refused: ") + origin);
+    {
+        portus::FetchRequest req;
+        req.method = "POST";
+        req.headers.push_back({"origin", "https://example.test"});
+        req.body = R"({"data":"x"})";
+        const auto refused = portus::fetch(base + "/v1/keys", req);
+        check(refused.status == 403 && refused.body == R"({"error":"origin_not_allowed"})", "a request with Origin is 403");
+        // The wrapped AI also posts with curl and no JSON content type; that stays allowed.
+        req.headers = {{"content-type", "application/x-www-form-urlencoded"}};
+        check(portus::fetch(base + "/v1/keys", req).status == 200, "a request without Origin passes");
+        std::lock_guard lock(mu);
+        check(typed == "x", "only the allowed request reaches the pty: " + typed);
+    }
 
     sidecar->close();
 }

@@ -159,6 +159,9 @@ Concordia の PR 一覧で受付を照合してください。
 
 ## Sidecar API (loopback only)
 
+この PC のプログラムからの要求だけを受けます。`Origin` ヘッダーの付いた要求と、`Host` が `127.0.0.1`・`localhost`
+以外の要求は 403 (`origin_not_allowed`・`host_not_allowed`) で断ります。`lictor cli`・hook・`curl` はそのまま使えます。
+
 チャットの複数行本文は UTF-8 ファイルを作成し、`lictor cli chat team --text-file ./report.txt`
 で送信できます。先頭 BOM は 1 個除去し、改行・引用符・残りの空白を保持します。
 本文の位置引数との併用、余分な引数、不正 UTF-8、読取失敗、空または空白のみの本文は

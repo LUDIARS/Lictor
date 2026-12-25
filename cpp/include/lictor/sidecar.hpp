@@ -28,6 +28,12 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx);
 // Same rule as sidecar.ts: only 127.0.0.1 / ::1 / ::ffff:127.0.0.1.
 bool is_loopback_peer(const std::string& remote_addr);
 
+// src/request-guard.ts: the refusal code for a request that did not come from a program on this PC,
+// nullopt when it may pass. Only a browser sends Origin and no page calls the sidecar, so any value
+// is refused. Host must be a loopback name.
+std::optional<std::string> request_refusal(const std::optional<std::string>& origin,
+                                           const std::optional<std::string>& host);
+
 std::optional<std::string> resolve_discord_channel_id(const SidecarContext& ctx, const std::string& channel);
 // sanitize_rename_arg / sanitize_slash_cmd / sanitize_key_seq live in text.hpp.
 // Throws std::invalid_argument("choice must be an integer in [1, 50]").
