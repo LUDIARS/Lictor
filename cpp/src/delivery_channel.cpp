@@ -49,8 +49,8 @@ struct DeliveryChannel::State {
         try {
             const auto res = http::request(
                 options.base_url + "/v1/sessions/" + str::encode_uri_component(options.session_id) + "/deliveries", req);
-            // 401: the secret is not accepted; 404: the session has ended. Neither changes by asking again.
-            if (res.status == 401 || res.status == 404) return Outcome::refused;
+            // 404: the session has ended. A 401 may only mean that the credential is about to be renewed.
+            if (res.status == 404) return Outcome::refused;
             if (!res.ok()) return Outcome::failed;
             const auto body = js::parse(res.body);
             const Json* seq = body && body->is_object() ? body->find("seq") : nullptr;

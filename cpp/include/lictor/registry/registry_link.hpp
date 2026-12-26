@@ -10,6 +10,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "lictor/http.hpp"
 #include "lictor/process.hpp"
@@ -19,10 +20,10 @@ namespace lictor::registry {
 struct RegistryOptions {
     std::string service;     // the registry's service code
     std::string local_name;  // its name on this PC; empty: the service code
-    std::string certificate_pem;
-    std::string private_key_pem;  // memory only: never log or return it
-    std::string peer_key;         // SHA-256 of the registry's public key, lowercase hex
-    std::string service_auth;     // memory only: never log or return it
+    std::string private_key_pem;  // Ed25519; memory only: never log or return it
+    // SHA-256 of the registry's public key, lowercase hex. Two while it changes its key.
+    std::vector<std::string> peer_keys;
+    std::string service_auth_file;  // holds the credential for the registry, renewed by someone else
 };
 
 class RegistryConfigError : public std::runtime_error {
@@ -31,7 +32,8 @@ public:
 };
 
 // nullopt: no registry is set. Throws RegistryConfigError when it is set only halfway or a file
-// cannot be read. The key and the credential come from files, so that no child inherits them.
+// cannot be read. The key and the credential come from files, so that no child inherits them. The
+// credential lasts minutes (LUDIARS/Cernere spec/interface/service-link.md): it is read for each request.
 std::optional<RegistryOptions> load_registry_options(const proc::Env& env);
 
 // One operation of the registry's contract.

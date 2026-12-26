@@ -13,11 +13,15 @@ Lictor は、起動したセッションを Concordia に登録する。C++ 版�
 |---|---|
 | `LICTOR_REGISTRY_SERVICE` | 登録先のサービスの code。これがあると、登録先を分ける |
 | `LICTOR_REGISTRY_LOCAL_NAME` | 登録先の、同じ PC での名前。無ければ code と同じ |
-| `LICTOR_REGISTRY_CERT_FILE`、`LICTOR_REGISTRY_KEY_FILE` | Lictor の証明書と秘密鍵 (PEM) のファイル |
-| `LICTOR_REGISTRY_PEER_KEY` | 登録先の公開鍵の SHA-256 (小文字の hex) |
-| `LICTOR_REGISTRY_AUTH_FILE` | 要求ごとに添える資格のファイル |
+| `LICTOR_REGISTRY_KEY_FILE` | Lictor の Ed25519 の秘密鍵 (PEM) のファイル。証明書は、始めるたびにここから作る |
+| `LICTOR_REGISTRY_PEER_KEY` | 登録先の公開鍵の SHA-256 (小文字の hex)。入れ替えの間は、`,` で区切って 2 つ |
+| `LICTOR_REGISTRY_AUTH_FILE` | 登録先を呼ぶ資格のファイル。要求のたびに読む |
 
 - 秘密の値は環境変数に置かない。子のプロセスは環境変数を受け継ぐためである。
+- 相手の確かめ方は、LUDIARS/Cernere の `spec/interface/service-link.md` に従う。資格は Cernere が出す短い token (15 分) で、Lictor の鍵の
+  接続でだけ使える。
+- Cernere とのセッションは 1 つのサービスに 1 つで、Lictor は同じ PC でいくつも動く。各 Lictor が開くと互いに切り合うので、
+  Lictor は開かない。資格のファイルは、PC に 1 つ置く別の物が期限の前に書き直す。それが何かは、まだ決まっていない。
 - 途中までしか設定していないときは登録に失敗し、Lictor は単独で動く。黙って Concordia に戻ることはしない。
 
 ## 送り分け
@@ -52,7 +56,7 @@ WebSocket の代わりに、Lictor から「ここまで受け取った。次が
 
 - 配送には番号が付く。受け取り終えた番号だけを次の要求で告げるので、接続が切れても抜けない。
 - つながった直後に `{ type: "hello", registered: true }` を 1 度渡す。ほかの部分は、WebSocket のときと同じ順に動く。
-- 失敗したら 1 秒から 30 秒まで空けて聞き直す。セッションが無いか秘密が違うと言われたら、止める。
+- 失敗したら 1 秒から 30 秒まで空けて聞き直す。資格が断られたときも、書き直されるのを待って聞き直す。セッションが終わったと言われたら、止める。
 
 | 入力・状況 | 期待結果 |
 |---|---|

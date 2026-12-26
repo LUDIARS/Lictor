@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  PORTUS_REF: 2753196cbdb1b20716553c546e0a4fad67d35eb8 # Celeritas と同じ版
+  PORTUS_REF: 92c41857252d036e1107e96edb7fd30f553a9fd5 # サービスの鍵と証明書 (tls_self_signed) つき
   LORICA_REF: bf6e494bb709b9c567e1f73c40968e35553dffe1 # 契約の実行時 (Lorica::contracts) つき
 
 jobs:
