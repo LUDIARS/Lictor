@@ -1104,6 +1104,7 @@ public:
             if (resumed() && !is_resume_relay_record(line, opts.resume_relay_since_ms.value_or(started_at))) continue;
             if (ask_user_question_enabled) relay_questions(line);
             relay_frames(line);
+            if (opts.on_line) opts.on_line(line);
         }
     }
 

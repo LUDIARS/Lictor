@@ -39,6 +39,7 @@ constexpr std::uint16_t kResolveQuestion = kContract + 0x0b;
 constexpr std::uint16_t kReadPending = kContract + 0x0c;
 constexpr std::uint16_t kReportEnd = kContract + 0x0d;
 constexpr std::uint16_t kWaitDelivery = kContract + 0x0e;
+constexpr std::uint16_t kReportStage = kContract + 0x0f;
 
 // The registry answers at once; this only bounds a caller that gave no limit.
 constexpr std::chrono::milliseconds kDefaultWait{10'000};
@@ -91,6 +92,7 @@ constexpr std::array kRoutes{
     Route{"GET", "/pending-tasks", kReadPending},
     Route{"POST", "/session-end-done", kReportEnd},
     Route{"POST", "/deliveries", kWaitDelivery},
+    Route{"POST", "/launch-stage", kReportStage},
 };
 
 constexpr std::string_view kSessions = "/v1/sessions";

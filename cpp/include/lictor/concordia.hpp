@@ -93,6 +93,8 @@ public:
     http::Headers concordia_auth_headers(const std::optional<std::string>& session_id = std::nullopt) const;
     std::optional<Json> unregister(const std::string& id);  // nullopt on any failure
     void report_session_end_done(const std::string& id);
+    // How far the launch of this session has come. Only a registry that launched it has this endpoint.
+    void report_launch_stage(const std::string& id, const Json& body);
     void patch_session(const std::string& id, const SessionPatch& patch, int timeout_ms = 0);
     Json add_working_target(const std::string& id, const std::string& repo, const std::string& branch);
     PendingTasksResponse pending_tasks(const std::string& id);

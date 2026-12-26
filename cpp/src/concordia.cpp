@@ -195,6 +195,10 @@ void ConcordiaClient::report_session_end_done(const std::string& id) {
     fetch_json("POST", "/v1/sessions/" + enc(id) + "/session-end-done", Json::object(), kSessionEndDoneTimeoutMs);
 }
 
+void ConcordiaClient::report_launch_stage(const std::string& id, const Json& body) {
+    fetch_json("POST", "/v1/sessions/" + enc(id) + "/launch-stage", body, kSessionEndDoneTimeoutMs);
+}
+
 void ConcordiaClient::patch_session(const std::string& id, const SessionPatch& patch, int timeout_ms) {
     fetch_json("PATCH", "/v1/sessions/" + enc(id), patch.to_json(), timeout_ms);
 }

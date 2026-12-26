@@ -84,6 +84,7 @@ struct TranscriptTailOptions {
     bool ask_user_question_disabled = false;
     std::function<void(const std::string& text)> on_user_reply;
     std::function<void()> on_user_message;
+    std::function<void(const std::string& line)> on_line;  // each relayed line, after its frames
     std::optional<std::string> lictor_transcript_state_path;
     // Blocking (await); may throw.
     std::function<void(const std::string& path)> on_authoritative_transcript_path;

@@ -39,6 +39,8 @@ struct PlanInitialPromptInput {
 
 std::string normalize_prompt_text(const std::string& raw);
 std::optional<std::string> initial_prompt_source_path(const proc::Env& env);
+// The text of the prompt file, when it can be used.
+std::optional<std::string> read_initial_prompt(const proc::Env& env);
 InitialPromptPlan plan_initial_prompt(const PlanInitialPromptInput& input);
 
 }  // namespace lictor

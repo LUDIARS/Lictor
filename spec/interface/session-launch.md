@@ -88,6 +88,29 @@ session-launch
 
 根の失敗は `child-failed`。どの段で止まったかは `trace` で分かる。
 
+### 段の知らせ (C++ 版)
+
+登録先が起動したセッションでは、Lictor が段の終わりを一つずつ登録先へ知らせる。実装は
+[`../../cpp/src/launch_stages.cpp`](../../cpp/src/launch_stages.cpp)。運び方は [セッションの登録先](session-registry-client.md) と同じ。
+
+- **知らせる条件**: 登録先を設定してあり、登録の札 (`CONCORDIA_SPAWN_ID`) を渡されたとき。ほかの始め方では何も送らない。
+- **形**: `{ stage, status, result }` か、失敗なら `{ stage, status, reason, retryable, exitCode }`。`register` は登録で分かるので送らない。
+- **順番**: 一つずつ順に送る。届かなければ 1 秒空けて 3 回まで送る。登録を外す前に、残りを送り終える (上限 5 秒)。
+- **待つ範囲**: `LICTOR_INITIAL_PROMPT_FILE` があれば `prompt` まで、`LICTOR_LAUNCH_UNTIL=result` もあれば `close` まで。後者は子へ渡さない。
+
+| 段 | 済んだとみなす時 |
+|---|---|
+| `agent` | CLI が 1 秒生きていた、または入力を受けられる画面になった |
+| `ready` | 起動直後の入力を止めておく仕組みが開いた ([起動直後の入力](../feature/session-event-hold.md))。確認の画面が `LICTOR_STARTUP_INJECT_NOTIFY_MS` 続いたら `needs-human` |
+| `prompt` | AI の記録に最初の利用者の発言が出た。引数で渡せないときは画面に打ち込む。Enter の打ち直しも尽きたら `prompt-not-accepted` |
+| `work` | AI の記録に、応答の終わりが出た (Claude Code と Codex)。補助の AI の応答は数えない |
+| `close` | 終了の手順で記録を残した。登録を外した後に知らせる |
+
+- `work` が終わったら、成功でも失敗でも、Lictor がセッションを終える。
+- `usage` の `input` は、キャッシュから読んだ分を含む。`summary` は最後の発言で、4000 文字で切る。
+- CLI が後から落ちたときは、そのとき進めていた段が `cli-exited` になる。
+- 起動した側が `session.stop` を配送したら、`/v1/shutdown` と同じ手順で終える。
+
 ### 状態と受け入れケース
 
 | 入力・状況 | 期待結果 |

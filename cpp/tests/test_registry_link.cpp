@@ -145,7 +145,7 @@ void operations() {
               operation("POST", "/v1/sessions/a/permission-request") == 0x08 && operation("POST", "/v1/sessions/a/pending-question") == 0x09 &&
               operation("POST", "/v1/sessions/a/answer-question") == 0x0a && operation("POST", "/v1/sessions/a/pending-question/7/resolve") == 0x0b &&
               operation("GET", "/v1/sessions/a/pending-tasks") == 0x0c && operation("POST", "/v1/sessions/a/session-end-done") == 0x0d &&
-              operation("POST", "/v1/sessions/a/deliveries") == 0x0e,
+              operation("POST", "/v1/sessions/a/deliveries") == 0x0e && operation("POST", "/v1/sessions/a/launch-stage") == 0x0f,
           "every request about a session has its operation");
     check(operation("GET", "/v1/sessions/a/discord-channels") == 0 && operation("GET", "/v1/sessions") == 0 && operation("POST", "/v1/sessions/") == 0 &&
               operation("POST", "/v1/sessions/a/pending-question/x/resolve") == 0 && operation("POST", "/v1/sessions/a/pending-question//resolve") == 0 &&
