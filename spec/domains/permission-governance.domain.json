@@ -5,7 +5,7 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)src/(notification-hook|permission-(hook|pending|notify|runtime|answer|audit|audit-report|rules|evasion|log))\\.ts$"
+      "pathPattern": "(^|/)src/(notification-hook|permission-(hold|hook|pending|notify|runtime|answer|audit|audit-report|rules|evasion|log))\\.ts$"
     },
     {
       "pathPattern": "(^|/)tests/permission-[a-z0-9-]+\\.test\\.ts$"
@@ -14,7 +14,7 @@
       "pathPattern": "(^|/)src/permission-[a-z-]+\\.ts$"
     },
     {
-      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:notification_hook|permission_hook|permission_answer|permission_audit|permission_audit_report|permission_evasion|permission_log|permission_notify|permission_pending|permission_rules|permission_runtime)\\.(?:cpp|hpp)$"
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:notification_hook|permission_hold|permission_hook|permission_answer|permission_audit|permission_audit_report|permission_evasion|permission_log|permission_notify|permission_pending|permission_rules|permission_runtime)\\.(?:cpp|hpp)$"
     },
     {
       "pathPattern": "(^|/)cpp/tests/test_permission_answer\\.(?:cpp|hpp)$"

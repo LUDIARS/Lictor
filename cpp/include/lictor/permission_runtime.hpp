@@ -12,6 +12,7 @@
 
 #include "lictor/jsutil.hpp"
 #include "lictor/permission_audit.hpp"
+#include "lictor/permission_hold.hpp"
 #include "lictor/permission_pending.hpp"
 #include "lictor/permission_rules.hpp"
 
@@ -29,6 +30,8 @@ struct PermissionHost {
     std::function<PermissionRequestFn()> concordia;
     // Empty function returned = ctx.ptyWriter is null.
     std::function<std::function<void(std::string_view)>()> pty_writer;
+    // Unset or null: nothing holds text back while a permission is asked for.
+    std::function<std::shared_ptr<PermissionHold>()> hold = {};
 };
 
 using PermissionNotifications = std::map<std::string, PermissionObservation>;
@@ -47,6 +50,7 @@ struct CheckPayload {
     std::string tool_name;
     std::optional<Json> tool_input;       // nullopt = undefined
     std::optional<Json> permission_mode;  // only a string is used
+    std::optional<Json> tool_use_id = std::nullopt;  // only a string is used
 };
 
 struct CheckOutcome {
@@ -90,6 +94,8 @@ private:
     void record(const PermissionObservation& observation, const std::string& outcome,
                 const std::optional<std::string>& message = std::nullopt,
                 const std::optional<std::string>& decision = std::nullopt);
+
+    std::shared_ptr<PermissionHold> hold() const { return host_.hold ? host_.hold() : nullptr; }
 
     PermissionHost host_;
     std::shared_ptr<PermissionAuditWriter> audit_;

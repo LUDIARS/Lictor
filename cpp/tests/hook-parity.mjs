@@ -41,7 +41,7 @@ const many = Array.from({ length: 12 }, (_, i) => `/tmp/f${i}.txt`);
 // known: the TS hook exits 1 here (TS exit 1, C++ exit 0); fffd: see toFffd below.
 // The TS exit 1 comes from an unhandled rejection although the hook contract is exit 0.
 const cases = [
-  { hook: "permission-hook", stdin: JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls -la" }, permission_mode: "default" }) },
+  { hook: "permission-hook", stdin: JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls -la" }, permission_mode: "default", tool_use_id: "toolu_1" }) },
   { hook: "permission-hook", stdin: JSON.stringify({ tool_name: "Edit", tool_input: { file_path: "C:\\x\\日本語.ts", n: 1.5e300, z: -0, big: 12345678901234567890 }, guard_result: null, extra: 1 }) },
   { hook: "permission-hook", stdin: JSON.stringify({ tool_input: {} }) },
   { hook: "permission-hook", stdin: "not json" },

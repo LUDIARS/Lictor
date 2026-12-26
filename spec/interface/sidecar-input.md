@@ -14,6 +14,9 @@ status: draft
 どの口も、答えは「端末へ書いた」までを意味し、CLI がそれを受け取って動いたことは意味しない。動いた結果は transcript で見る。
 端末が無ければ、どれも 503 (`input.model-effort.send` だけは `pty_not_available`) で、何も書かない。
 
+`input.slash.send`、`input.rename.send`、`input.model-effort.send` は、Claude が許可を聞いている間は 409
+`permission_pending` で、何も書かない。許可が済んでから送り直してよい ([許可を待つ間の保留](../feature/permission-hold.md))。
+
 ## input.keys.send
 
 | 項目 | 内容 |

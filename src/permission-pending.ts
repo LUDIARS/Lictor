@@ -14,6 +14,8 @@ export interface PermissionObservation {
   toolName: string;
   toolInput: unknown;
   permissionMode: string | null;
+  /** transcript の tool_result と突き合わせる id。 hook が渡さない版では無い。 */
+  toolUseId?: string | null;
   /** 単調増加のタイムスタンプ (ms)。 テストは論理時計を渡す。 */
   at: number;
 }

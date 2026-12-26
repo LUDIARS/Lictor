@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { resolveActiveReposDir } from "./active-repos.js";
 import { writePermissionLog } from "./permission-log.js";
 import { PermissionPendingBuffer, type PermissionObservation } from "./permission-pending.js";
+import type { PermissionHold } from "./permission-hold.js";
 import { classifyNotification } from "./permission-notify.js";
 import { buildPermissionAnswerSequence, toPermissionAnswer } from "./permission-answer.js";
 import { detectEvasion } from "./permission-evasion.js";
@@ -41,6 +42,8 @@ export interface PermissionHost {
     ) => Promise<unknown>;
   } | null;
   ptyWriter: ((data: string) => void) | null;
+  /** 許可を待つ間、 届いた文を止める所。 無ければ止めない。 */
+  hold?: PermissionHold | null;
 }
 
 export interface PermissionRuntimeOptions {
@@ -57,6 +60,7 @@ export interface CheckPayload {
   tool_name: string;
   tool_input?: unknown;
   permission_mode?: unknown;
+  tool_use_id?: unknown;
   guard_result?: unknown;
 }
 
@@ -141,6 +145,7 @@ export class PermissionRuntime {
       toolName: payload.tool_name,
       toolInput: payload.tool_input,
       permissionMode: typeof payload.permission_mode === "string" ? payload.permission_mode : null,
+      toolUseId: typeof payload.tool_use_id === "string" && payload.tool_use_id ? payload.tool_use_id : null,
       at: this.now(),
     };
 
@@ -166,6 +171,7 @@ export class PermissionRuntime {
     const classified = classifyNotification(message);
     const text = typeof message === "string" ? message : "";
 
+    if (classified.kind === "idle") this.host.hold?.noteIdle();
     if (classified.kind !== "permission") {
       if (classified.kind === "unknown" && text) {
         // 文言変更を沈黙で握りつぶさない。
@@ -192,6 +198,9 @@ export class PermissionRuntime {
       permissionMode: null,
       at: this.now(),
     };
+
+    // カードを出せなくても、 画面は開いている。
+    this.host.hold?.asked(observation.requestId, observation.toolUseId ?? null);
 
     if (!this.host.concordia || !this.host.sessionId) {
       this.record(observation, matched ? "prompted" : "notification-unmatched", { message: text });
@@ -255,6 +264,7 @@ export class PermissionRuntime {
     }
     this.notifications.delete(requestId);
     this.host.ptyWriter(buildPermissionAnswerSequence(answer));
+    this.host.hold?.answeredRequest(requestId);
     this.record(observation, "answered-remote", { decision: answer });
     writePermissionLog({
       action: "answered",

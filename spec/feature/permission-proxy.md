@@ -52,6 +52,7 @@ Notification hook は **Claude が人間の入力待ちで止まったとき** �
    - `ask` → 打鍵しない (人間が TUI で決める)
    - Notification 起点の回答受付はカード投稿から 10 分で失効する。既にローカルで
      処理されたダイアログや通常の TUI へ、遅延した回答を注入しないためである。
+   - 許可を待つ間に届いた文は、[済むまで止める](permission-hold.md)。
 4. sidecar `close()` で待ち行列を捨てる (停止後に pty へ打鍵しない)。
 
 実体は [`../../src/permission-runtime.ts`](../../src/permission-runtime.ts) に集約し、

@@ -53,6 +53,8 @@ Lictor が reactor を組めるのは sidecar と skill の準備後なので、
 | `startup_gate` | `delivery_failed` | 保留を解いて流す処理が例外で失敗した |
 | `startup_gate` | `hold_queue_full` | 起動直後の保留 (上限 20 件) があふれた |
 | `startup_gate` | `session_ending` | TUI の準備完了前に終了した |
+| `question_gate` | `hold_queue_full` | [許可を待つ間の保留](permission-hold.md) (上限 50 件) があふれ、古いものを捨てた |
+| `question_gate` | `session_ending` | 質問か許可が済む前に終了した |
 | `delivery` | `pty_not_attached` | 書き込み先の pty が無い |
 
 起動直後の保留に載せた回答を捨てた場合、`event_type` は `session.inject`、`source` は

@@ -28,6 +28,7 @@ interface HookInput {
   tool_name?: string;
   tool_input?: unknown;
   permission_mode?: unknown;
+  tool_use_id?: unknown;
   guard_result?: unknown;
   hook_event_name?: string;
 }
@@ -54,6 +55,7 @@ async function recordWithSidecar(port: number, input: HookInput): Promise<void> 
     tool_name: input.tool_name,
     tool_input: input.tool_input,
     permission_mode: input.permission_mode,
+    tool_use_id: input.tool_use_id,
     guard_result: input.guard_result,
   });
   return new Promise((resolve) => {

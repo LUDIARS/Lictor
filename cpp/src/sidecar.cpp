@@ -180,6 +180,8 @@ std::string default_author_label(const SidecarContext& ctx) {
     return "lictor";
 }
 
+// 許可の画面が開いている。 コマンドの Enter が答えになるので打たない。 済んでから送り直してよい。
+constexpr const char* kPermissionPending = "permission_pending";
 constexpr const char* kNoPty = "pty not available — sidecar not wrapping a claude session";
 constexpr const char* kNoConcordia = "Concordia not registered for this session";
 
@@ -445,10 +447,12 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         }
     }
 
+    const bool permission_open = c.permission_hold && c.permission_hold->is_open();
     if (method == "POST" && url == "/v1/slash") {
         if (!c.pty_writer) return error(503, kNoPty);
         auto body = read_json(rc);
         if (!body.ok) return error(400, body.error);
+        if (permission_open) return error(409, kPermissionPending);
         const auto raw_cmd = str_of(body.value, "cmd");
         if (!raw_cmd) return error(400, "body.cmd (string) is required");
         const auto cmd = sanitize_slash_cmd(*raw_cmd);
@@ -473,6 +477,7 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
     if (method == "POST" && url == "/v1/runtime/model-effort") {
         auto body = read_json(rc);
         if (!body.ok) return error(400, body.error);
+        if (permission_open) return error(409, kPermissionPending);
         const auto model = str_of(body.value, "model");
         const auto effort = str_of(body.value, "effort");
         if (!model || !effort) return error(400, "body.model and body.effort (string) are required");
@@ -498,6 +503,7 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         if (!text) return error(400, "body.text (string) is required");
         const std::string sanitized = sanitize_rename_arg(*text);
         if (sanitized.empty()) return error(400, "text is empty after sanitization");
+        if (permission_open) return error(409, kPermissionPending);
         // One write so the TUI sees an atomic submission.
         c.pty_writer("/rename " + sanitized + "\r");
         return write_json(200, Json::object({{"ok", true}, {"sent", sanitized}}));
@@ -808,6 +814,7 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         cp.tool_name = *tool_name;
         if (const Json* ti = field(body.value, "tool_input")) cp.tool_input = *ti;
         if (const Json* pm = field(body.value, "permission_mode")) cp.permission_mode = *pm;
+        if (const Json* id = field(body.value, "tool_use_id")) cp.tool_use_id = *id;
         permissions->observe_check(cp);
         return write_json(200, Json::object({{"deferred", true},
                                              {"reason", "recorded; the Notification hook reports if a human is actually asked"}}));
@@ -1000,6 +1007,10 @@ std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {
         if (!c || !c->pty_writer) return {};
         auto w = c->pty_writer;
         return [w](std::string_view d) { w(std::string(d)); };
+    };
+    host.hold = [weak]() -> std::shared_ptr<PermissionHold> {
+        auto c = weak.lock();
+        return c ? c->permission_hold : nullptr;
     };
     PermissionRuntimeOptions popts;
     popts.pending = ctx->permission_pending;

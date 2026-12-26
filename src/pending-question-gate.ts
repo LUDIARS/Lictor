@@ -51,13 +51,25 @@
 export interface DeferredInject {
   /** Already-sanitized text (TUI-safe; the caller sanitizes before deferring). */
   text: string;
+  origin: InjectOrigin;
 }
 
 /**
  * どの inject を保留するか。`"all"` は picker (どんな入力でも誤確定する)、
- * `"automatic"` は ask マーカー (人間の発言は通し、自動 inject だけ止める)。
+ * `"automatic"` は ask マーカー (人間の発言は通し、自動 inject だけ止める)、
+ * `"permission"` は許可の画面 (Enter だけの inject は答えなので通し、本文は全部止める)。
  */
-export type HoldPolicy = "all" | "automatic";
+export type HoldPolicy = "all" | "automatic" | "permission";
+
+/** 許可を待つ間に止めておく文の上限。 超えたら古いものから捨てて {@link InjectHoldDrop} で知らせる。 */
+export const MAX_PERMISSION_HELD = 50;
+
+/** 流せずに捨てた文。 */
+export interface InjectHoldDrop {
+  reason: "hold_queue_full" | "session_ending";
+  source: string | null | undefined;
+  chars: number;
+}
 
 /**
  * 1 件の inject が marker 質問の保留を通り抜けてよいか
@@ -65,6 +77,7 @@ export type HoldPolicy = "all" | "automatic";
  */
 export interface InjectOrigin {
   bypassesMarkerHold: boolean;
+  source?: string | null;
 }
 
 /**
@@ -79,7 +92,7 @@ export class PendingQuestionGate {
   /** 回答待ちの質問 id → その質問が要求する保留の強さ。 */
   private readonly open = new Map<string, HoldPolicy>();
   /** Injects held back while `open` is non-empty, in arrival order (FIFO). */
-  private readonly queue: DeferredInject[] = [];
+  private queue: DeferredInject[] = [];
 
   /**
    * @param flush  Writes one held inject to the pty. Called once per queued
@@ -90,6 +103,7 @@ export class PendingQuestionGate {
   constructor(
     private readonly flush: (text: string) => void,
     private readonly log: (msg: string) => void = () => {},
+    private readonly onDrop: (drop: InjectHoldDrop) => void = () => {},
   ) {}
 
   /** True while at least one AskUserQuestion picker is awaiting an answer. */
@@ -119,14 +133,14 @@ export class PendingQuestionGate {
   /**
    * Mark a question resolved — picker なら tool_result 観測時、marker なら明示回答
    * (`question.answered`) 時。Unknown ids are harmless no-ops, so the caller can
-   * pass every tool_result id it sees. When the last open question clears, all
-   * held injects are flushed in FIFO order.
+   * pass every tool_result id it sees. 残っている質問がもう止めない文だけを、
+   * FIFO order で流す (全部閉じたら全部)。
    */
   resolveQuestion(id: string): void {
     if (!id) return;
     if (!this.open.delete(id)) return;
     this.log(`pending-question-gate: resolved (id=${id}, open=${this.open.size})`);
-    if (!this.isOpen()) this.flushQueue();
+    this.flushQueue();
   }
 
   /**
@@ -151,21 +165,40 @@ export class PendingQuestionGate {
     const isBareEnter = /^[\r\n]+$/.test(text);
     // 先に保留した本文が残っているときは Enter も並ばせる。 先に Enter だけ
     // 通すと、 flush 時に 「Enter → 本文」 の順になって本文が確定しない。
+    // 許可の画面では、 Enter だけの inject が答えになる。 止めた文があっても並ばせない。
+    if (isBareEnter && this.permissionOpen() && !this.has("all")) return false;
     const enterBypasses = isBareEnter && this.queue.length === 0;
     if (!this.holdsInject({ bypassesMarkerHold: origin.bypassesMarkerHold || enterBypasses })) {
       return false;
     }
-    this.queue.push({ text });
+    if (this.permissionOpen() && this.queue.length >= MAX_PERMISSION_HELD) {
+      const oldest = this.queue.shift();
+      if (oldest) this.drop("hold_queue_full", oldest);
+    }
+    this.queue.push({ text, origin });
     this.log(
       `pending-question-gate: deferred inject (bypass=${origin.bypassesMarkerHold}, queued=${this.queue.length})`,
     );
     return true;
   }
 
+  /** 許可の画面が開いているか。 */
+  permissionOpen(): boolean {
+    return this.has("permission");
+  }
+
+  private has(policy: HoldPolicy): boolean {
+    return [...this.open.values()].includes(policy);
+  }
+
+  private drop(reason: InjectHoldDrop["reason"], item: DeferredInject): void {
+    this.onDrop({ reason, source: item.origin.source, chars: item.text.length });
+  }
+
   /** この出どころの inject を保留する質問が開いているか。 */
   private holdsInject(origin: InjectOrigin): boolean {
     for (const policy of this.open.values()) {
-      if (policy === "all") return true;
+      if (policy !== "automatic") return true;
       if (!origin.bypassesMarkerHold) return true;
     }
     return false;
@@ -175,7 +208,7 @@ export class PendingQuestionGate {
    * Drop all open questions and any held injects without flushing. Used on
    * wrapper shutdown / transcript-tail stop, where flushing into a dying pty
    * (or a still-open picker we can no longer track) would do more harm than
-   * good.
+   * good. 捨てた文は onDrop で 1 件ずつ知らせる。
    */
   forceClear(): void {
     if (this.open.size === 0 && this.queue.length === 0) return;
@@ -183,14 +216,15 @@ export class PendingQuestionGate {
       `pending-question-gate: force-clear (dropped open=${this.open.size}, queued=${this.queue.length})`,
     );
     this.open.clear();
-    this.queue.length = 0;
+    for (const item of this.queue.splice(0, this.queue.length)) this.drop("session_ending", item);
   }
 
   private flushQueue(): void {
-    if (this.queue.length === 0) return;
-    this.log(`pending-question-gate: flushing ${this.queue.length} held inject(s)`);
-    // Splice up front so a flush() that somehow re-enters can't double-send.
-    const pending = this.queue.splice(0, this.queue.length);
+    // Take them out up front so a flush() that somehow re-enters can't double-send.
+    const pending = this.queue.filter((item) => !this.holdsInject(item.origin));
+    if (pending.length === 0) return;
+    this.queue = this.queue.filter((item) => !pending.includes(item));
+    this.log(`pending-question-gate: flushing ${pending.length} held inject(s)`);
     for (const item of pending) this.flush(item.text);
   }
 }

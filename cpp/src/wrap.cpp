@@ -505,6 +505,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
         if (S->stages) S->stages->prompt_retried();
         if (ctx->pty_writer) ctx->pty_writer(std::string(d));
     };
+    wd_opts.paused = [ctx] { return ctx->permission_hold && ctx->permission_hold->is_open(); };
     wd_opts.timeout_ms = env_int(env_get(process_env, "LICTOR_SUBMIT_WATCHDOG_MS"), 2000);
     wd_opts.max_retries =
         env_int(env_get(process_env, "LICTOR_SUBMIT_WATCHDOG_MAX_RETRIES"), kDefaultSubmitWatchdogMaxRetries);
@@ -592,9 +593,15 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                 S->saw_session_turn = true;
             }
         },
-        log_line);
+        log_line,
+        [report_inject_drop](const InjectHoldDrop& info) {
+            report_inject_drop(InjectDrop{"question_gate", info.reason, "session.inject", info.source, static_cast<double>(info.chars)});
+        });
+    // 許可の画面が開いている間も、 同じ gate で文を止める (permission_hold.hpp)。
+    const auto permission_hold = std::make_shared<PermissionHold>(pending_question_gate);
+    ctx->permission_hold = permission_hold;
 
-    *deliver_inject = [ctx, provider_ptr, arm, S, pending_question_gate, report_inject_drop](
+    *deliver_inject = [ctx, provider_ptr, arm, S, pending_question_gate, permission_hold, report_inject_drop](
                           const std::string& safe, const InjectSource& source) {
         const auto chars = str::utf16_length(safe);
         if (!ctx->pty_writer) {
@@ -604,11 +611,17 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                                           static_cast<double>(chars)});
             return;
         }
-        if (pending_question_gate->should_defer(safe, InjectHoldOrigin{bypasses_marker_hold(source)})) {
-            err("lictor: held inject from Concordia while question pending (source=" + log_safe_source(source) + ")\n");
+        if (pending_question_gate->should_defer(safe, InjectHoldOrigin{bypasses_marker_hold(source), source})) {
+            err("lictor: held inject from Concordia while question or permission pending (source=" + log_safe_source(source) + ")\n");
             return;
         }
         provider_ptr->submit_inject(ctx->pty_writer, safe);
+        // 許可の画面が開いている間にここへ来るのは Enter だけの inject = 許可への答え。
+        // user フレームは出ないので、 押し直しは仕掛けない。
+        if (permission_hold->is_open()) {
+            permission_hold->answered();
+            return;
+        }
         arm(log_safe_source(source), safe);
         S->saw_session_turn = true;
         err("lictor: injected " + std::to_string(chars) + " bytes from Concordia (source=" + log_safe_source(source) +
@@ -692,6 +705,10 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                     return;
                 }
                 S->saw_session_turn = true;
+                // 質問への答えを本文で返すときも、 許可の画面が開いていれば止める。
+                const auto held_for_permission = [&pending_question_gate](const std::string& safe, const char* source) {
+                    return pending_question_gate->permission_open() && pending_question_gate->should_defer(safe, InjectHoldOrigin{true, source});
+                };
                 if (S->locally_answered_marker_question_ids.erase(qid)) return;
                 const std::string qid_text = js::to_string(Json(aq.question_id));
                 if (S->marker_question_ids.count(qid)) {
@@ -699,7 +716,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                     erase_open_marker(*S, qid);
                     pending_question_gate->resolve_question(marker_gate_id(qid));
                     const std::string safe = sanitize_key_seq(aq.text);
-                    if (safe.empty()) return;
+                    if (safe.empty() || held_for_permission(safe, "ask-marker-answer")) return;
                     provider_ptr->submit_inject(ctx->pty_writer, safe);
                     arm("ask-marker-answer", safe);
                     err("lictor: answered ask-marker question via text (qid=" + qid_text +
@@ -722,7 +739,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                     return;
                 }
                 const std::string safe = sanitize_key_seq(aq.text);
-                if (safe.empty()) return;
+                if (safe.empty() || held_for_permission(safe, "concordia-question-answer")) return;
                 provider_ptr->submit_inject(ctx->pty_writer, safe);
                 arm("concordia-question-answer", safe);
                 err("lictor: answered Concordia-originated question via text (qid=" + qid_text +
@@ -1134,8 +1151,9 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
             if (provider_ptr->name == "codex" && transport == CodexTransport::AppServer) terminate_pty(child, "SIGTERM");
         };
         to.on_question_open = [pending_question_gate](const std::string& qid) { pending_question_gate->open_question(qid); };
-        to.on_question_resolved = [pending_question_gate](const std::string& qid) {
+        to.on_question_resolved = [pending_question_gate, permission_hold](const std::string& qid) {
             pending_question_gate->resolve_question(qid);
+            permission_hold->note_tool_result(qid);
         };
         to.ask_marker_enabled = ask_marker_active;
         to.ask_user_question_disabled = ask_user_question_disabled;
@@ -1335,9 +1353,10 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                         {},
                         2000})
                   : std::function<void()>([] {});
-    console::read_stdin([S, child, signal_user_activity](std::string_view chunk) {
+    console::read_stdin([S, child, signal_user_activity, permission_hold](std::string_view chunk) {
         signal_user_activity();
         if (chunk.find('\r') != std::string_view::npos) S->saw_session_turn = true;
+        permission_hold->note_local_keys(chunk);
         try {
             child->write(chunk);
         } catch (...) {

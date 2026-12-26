@@ -56,6 +56,10 @@ SubmitWatchdog create_submit_watchdog(SubmitWatchdogOptions opts) {
         s->timer = rt::set_timeout(s->opts.timeout_ms, [s, weak_schedule] {
             s->timer.reset();
             if (!s->armed) return;
+            if (s->opts.paused && s->opts.paused()) {
+                if (auto again = weak_schedule.lock()) (*again)();
+                return;
+            }
             if (s->retries >= s->max_retries) {
                 s->give_up();
                 return;

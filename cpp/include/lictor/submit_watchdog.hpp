@@ -31,6 +31,7 @@ struct SubmitWatchdog {
 
 struct SubmitWatchdogOptions {
     std::function<void(std::string_view)> write;  // Enter sink (ctx.ptyWriter)
+    std::function<bool()> paused;                 // true: no Enter and no retry counted (a permission dialog is open)
     int timeout_ms = 0;                           // disabled when <= 0
     std::optional<int> max_retries;               // <= 0 / unset: default
     std::function<void(const SubmitWatchdogGiveUp&)> on_give_up;

@@ -130,3 +130,29 @@ test("/v1/rename strips leading slashes to prevent command chaining", async () =
   // interpret as a different slash command after spaces collapse).
   assert.deepEqual(recorded, ["/rename clear\r"]);
 });
+
+test("/v1/rename, /v1/slash and /v1/runtime/model-effort answer 409 while a permission is open", async () => {
+  const recorded: string[] = [];
+  let open = true;
+  const permissionHold = { isOpen: () => open } as unknown as SidecarContext["permissionHold"];
+  await withSidecar({ ptyWriter: (d) => recorded.push(d), permissionHold }, async (port) => {
+    const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    for (const [path, body] of [
+      ["/v1/rename", { text: "t" }],
+      ["/v1/slash", { cmd: "clear" }],
+      ["/v1/runtime/model-effort", { model: "m", effort: "high" }],
+    ] as const) {
+      const res = await post(path, body);
+      assert.equal(res.status, 409, path);
+      assert.deepEqual(await res.json(), { error: "permission_pending" });
+    }
+    assert.deepEqual(recorded, []);
+    open = false;
+    assert.equal((await post("/v1/rename", { text: "t" })).status, 200);
+    assert.deepEqual(recorded, ["/rename t\r"]);
+  });
+});

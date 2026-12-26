@@ -17,6 +17,7 @@ struct PermissionObservation {
     std::optional<Json> tool_input;  // nullopt = undefined
     std::optional<std::string> permission_mode;
     std::int64_t at = 0;
+    std::optional<std::string> tool_use_id = std::nullopt;  // absent when Claude's hook does not pass it
 };
 
 struct PendingBufferOptions {
