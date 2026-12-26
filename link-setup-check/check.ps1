@@ -61,9 +61,12 @@ Stop-Process -Id $link.Id -Force
 $back = $null
 for ($i = 0; $i -lt 100 -and -not $back; $i++) { Start-Sleep 1; $back = Get-Process lictor-link -ErrorAction SilentlyContinue }
 Check ($null -ne $back) "a killed link comes back by itself (after $i s)"
-Stop-ScheduledTask LictorLink; Start-Sleep 3
-Check ($null -eq (Get-Process lictor-link -ErrorAction SilentlyContinue)) 'stopping the task stops the link'
-Start-ScheduledTask LictorLink; Start-Sleep 3
+Check (@($back).Count -eq 1) 'and only one'
+Start-Sleep 65
+Check ($back -and (Get-Process lictor-link).Id -eq $back.Id) 'a running link is left alone'
+Disable-ScheduledTask LictorLink | Out-Null; Stop-ScheduledTask LictorLink; Start-Sleep 70
+Check ($null -eq (Get-Process lictor-link -ErrorAction SilentlyContinue)) 'disabling and stopping the task stops the link for good'
+Enable-ScheduledTask LictorLink | Out-Null; Start-ScheduledTask LictorLink; Start-Sleep 3
 Check ($null -ne (Get-Process lictor-link -ErrorAction SilentlyContinue)) 'starting it again starts the link'
 & $setup -Remove | Out-String
 Check (-not (Get-LocalUser 'lictor-link' -ErrorAction SilentlyContinue) -and -not (Test-Path $d) -and -not (Test-Path "$env:ProgramFiles\LictorLink") -and -not (Get-ScheduledTask LictorLink -ErrorAction SilentlyContinue) -and -not (Get-Process lictor-link -ErrorAction SilentlyContinue)) 'and -Remove takes it all away'

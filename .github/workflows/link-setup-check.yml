@@ -5,45 +5,19 @@ on:
     branches: [claude/link-setup-check]
 permissions:
   contents: read
-env:
-  PORTUS_REF: 92c41857252d036e1107e96edb7fd30f553a9fd5
-  LORICA_REF: bf6e494bb709b9c567e1f73c40968e35553dffe1
+  actions: read
 jobs:
   setup:
     runs-on: windows-latest
-    env:
-      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\.ci\vcpkg-cache
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - uses: actions/checkout@v4
-        with: { repository: LUDIARS/Portus, ref: "${{ env.PORTUS_REF }}", path: .ci/portus, persist-credentials: false }
-      - uses: actions/checkout@v4
-        with: { repository: LUDIARS/Lorica, ref: "${{ env.LORICA_REF }}", path: .ci/lorica, persist-credentials: false }
-      - uses: actions/cache/restore@v4
-        with:
-          path: .ci/vcpkg-cache
-          key: vcpkg-openssl-x64-windows-static-${{ env.ImageOS }}-${{ env.ImageVersion }}
-          restore-keys: vcpkg-openssl-x64-windows-static-${{ env.ImageOS }}-
-      - shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
-          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:x64-windows-static
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "OPENSSL_ROOT=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static" | Out-File -Append $env:GITHUB_ENV
-      - run: |
-          cmake -S .ci/lorica -B lorica-build -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-          cmake --build lorica-build --config Release
-          cmake --install lorica-build --config Release --prefix "${{ runner.temp }}/lorica"
-      - run: cmake -S cpp -B build "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica" "-DOPENSSL_ROOT_DIR=${{ env.OPENSSL_ROOT }}" -DOPENSSL_USE_STATIC_LIBS=ON -DLICTOR_BUILD_REGISTRY_LINK=ON
-      - run: cmake --build build --config Release --target lictor-link lictor_link_accounts_test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: link-binaries
-          path: |
-            build/Release/*.exe
-            build/Release/*.dll
-          retention-days: 1
+          path: build/Release
+          run-id: 51905002793
+          github-token: ${{ github.token }}
       - name: Check the setup (Windows PowerShell)
         shell: powershell
         run: .\link-setup-check\check.ps1 build\Release

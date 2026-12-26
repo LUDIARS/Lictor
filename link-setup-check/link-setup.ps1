@@ -76,6 +76,7 @@ function Test-Admin {
 function Remove-Link {
     $found = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
     if ($found) {
+        Disable-ScheduledTask -TaskName $task | Out-Null
         Stop-ScheduledTask -TaskName $task
         Unregister-ScheduledTask -TaskName $task -Confirm:$false
     }
@@ -181,9 +182,11 @@ try {
     $log = Join-Path $data 'log\link.log'
     $line = '/d /s /c ""{0}" --config "{1}" >> "{2}" 2>&1"' -f (Join-Path $program 'lictor-link.exe'), $settingsFile, $log
     $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\cmd.exe') -Argument $line -WorkingDirectory $program
-    $options = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
+    $options = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName $task -Description $mark -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $options `
+    # 「失敗したら再起動」の設定は、始まった後に落ちたときには効かない。1 分ごとに始めようとし、動いていれば何もしない形にする。
+    $triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)))
+    Register-ScheduledTask -TaskName $task -Description $mark -Action $action -Trigger $triggers -Settings $options `
         -User "$env:COMPUTERNAME\$account" -Password $password -RunLevel Limited | Out-Null
     Start-ScheduledTask -TaskName $task
     $ready = $null
