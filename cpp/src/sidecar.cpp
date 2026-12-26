@@ -3,10 +3,13 @@
 
 #include <atomic>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <mutex>
+#include <string_view>
+#include <utility>
 
 #include "lictor/ask_question_relay.hpp"
 #include "lictor/collaboration_transport.hpp"
@@ -21,9 +24,11 @@
 #include "lictor/runtime_model_effort.hpp"
 #include "lictor/send_file_relay.hpp"
 #include "lictor/service_operation.hpp"
+#include "lictor/sidecar_chains.hpp"
 #include "lictor/structor/structor_runner.hpp"
 #include "lictor/structor/worktree_request.hpp"
 #include "lictor/version.hpp"
+#include "lictor/work_chains.hpp"
 #include "lictor/working_target_relay.hpp"
 #include "portus/http.hpp"
 
@@ -212,6 +217,51 @@ private:
     bool taken_;
 };
 
+// The answer of a request that asked for a chain, or of any other.
+class Answers {
+public:
+    Answers(SidecarChains& chains, const RequestContext& rc, const Json& body) : chains_(chains), rc_(rc), chain_(SidecarChains::asked_for(body)) {}
+    Reply refuse(int status, const std::string& message) const {
+        if (!chain_) return error(status, message);
+        const auto kind = status == 400 ? portus::ChainError::invalid_argument : portus::ChainError::unavailable;
+        return reply(portus::chain_http_refusal(status, {portus::to_string(kind), status == 503, message}));
+    }
+    bool chain() const { return chain_; }
+    Reply begin(ChainWork work) const { return reply(chains_.begin(rc_.body, std::move(work))); }
+    static Reply reply(const portus::ChainHttpAnswer& answer) {
+        return Reply(answer.status, answer.body, {{"content-type", "application/json"}});
+    }
+
+private:
+    SidecarChains& chains_;
+    const RequestContext& rc_;
+    bool chain_;
+};
+
+// "/api/chains/<chain>/<call>", with "/cancel" behind it for a cancel. nullopt: another shape.
+std::optional<std::array<std::string_view, 3>> chain_path(std::string_view path) {
+    constexpr std::string_view kPrefix = "/api/chains/";
+    if (!path.starts_with(kPrefix)) return std::nullopt;
+    path.remove_prefix(kPrefix.size());
+    std::array<std::string_view, 3> parts;
+    for (auto& part : parts) {
+        const auto slash = path.find('/');
+        part = path.substr(0, slash);
+        path = slash == std::string_view::npos ? std::string_view() : path.substr(slash + 1);
+    }
+    if (parts[0].empty() || parts[1].empty() || !path.empty()) return std::nullopt;
+    return parts;
+}
+
+// The items of the operation itself.
+Json without_context(const Json& body) {
+    if (!body.is_object()) return body;
+    Json out = Json::object();
+    for (const auto& [key, value] : body.members())
+        if (key != "ctx") out.set(key, value);
+    return out;
+}
+
 bool registered(const SidecarContext& ctx) { return ctx.concordia && ctx.session_id && !ctx.session_id->empty(); }
 
 }  // namespace
@@ -225,6 +275,18 @@ struct Sidecar::Impl : std::enable_shared_from_this<Sidecar::Impl> {
     std::atomic<int> waiting = 0;
     std::atomic<bool> closing = false;
     bool operating = false;  // under the js lock
+    const std::shared_ptr<SidecarChains> chains = SidecarChains::create();
+
+    std::string excubitor() const { return ctx->excubitor_url.value_or(excubitor_base_url(proc::current_env())); }
+
+    // Marks the end of the one service operation; made and destroyed under the js lock.
+    struct Operating {
+        explicit Operating(Impl& impl) : impl(impl) { impl.operating = true; }
+        ~Operating() { impl.operating = false; }
+        Operating(const Operating&) = delete;
+        Operating& operator=(const Operating&) = delete;
+        Impl& impl;
+    };
 
     // Answers when the operation has ended, or when the sidecar closes: a build must not keep Lictor alive.
     Reply operate(const ServiceOperation& operation);
@@ -236,14 +298,10 @@ struct Sidecar::Impl : std::enable_shared_from_this<Sidecar::Impl> {
 Reply Sidecar::Impl::operate(const ServiceOperation& operation) {
     // Dropping a declaration drops all of this session's for the service, so operations must not overlap.
     if (operating) return write_json(200, Json::object({{"ok", false}, {"reason", "operation_in_progress"}}));
-    operating = true;
-    const std::string excubitor = ctx->excubitor_url.value_or(excubitor_base_url(proc::current_env()));
-    const auto result = rt::async([self = shared_from_this(), concordia = ctx->concordia, excubitor, operation] {
-        struct Done {
-            Impl& impl;
-            ~Done() { impl.operating = false; }
-        } done{*self};
-        return operate_service(*concordia, excubitor, operation);
+    operating = true;  // before another request can look
+    const auto result = rt::async([self = shared_from_this(), concordia = ctx->concordia, url = excubitor(), operation] {
+        const Operating place(*self);
+        return operate_service(*concordia, url, operation);
     });
     while (!closing) {
         if (const auto out = result.get_for(kClosePollMs)) return write_json(200, *out);
@@ -319,6 +377,13 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
 
     if (url == "/v1/collaboration" || url == "/v1/collaboration/message" || url == "/v1/collaboration/answer")
         return handle_collaboration(rc, url, method);
+
+    if (const auto at = chain_path(url)) {
+        const auto& [chain, call, tail] = *at;
+        if (method == "GET" && tail.empty()) return Answers::reply(chains->read(chain, call, rc.raw_query));
+        if (method == "POST" && tail == "cancel") return Answers::reply(chains->cancel(chain, call, rc.body));
+        return error(404, "not found");
+    }
 
     if (method == "GET" && url == "/v1/health") return write_json(200, Json::object({{"ok", true}}));
     // AIFormat RULE_SRE §2. EXCUBITOR_SERVICE_VERSION is not read: Lictor runs as a child of Concordia and
@@ -582,13 +647,15 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
     }
 
     if (method == "POST" && url == "/v1/implementation-tools/bind") {
-        if (!registered(c)) return error(503, kNoConcordia);
         auto body = read_json(rc);
+        const Answers answers(*chains, rc, body.value);
+        if (!registered(c)) return answers.refuse(503, kNoConcordia);
         if (!body.ok) return error(400, body.error);
         const auto cwd = str_of(body.value, "cwd");
         const auto task = str_of(body.value, "task");
         if (!cwd || str::trim(*cwd).empty() || !task || str::trim(*task).empty())
-            return error(400, "non-empty cwd and task (string) required");
+            return answers.refuse(400, "non-empty cwd and task (string) required");
+        if (answers.chain()) return answers.begin(binding_write_chain(c.concordia, *c.session_id, *cwd, *task));
         try {
             return write_json(200, c.concordia->bind_implementation(*c.session_id, *cwd, *task));
         } catch (const ImplementationBindProxyError& e) {
@@ -600,41 +667,53 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
     }
 
     if (method == "POST" && url == "/v1/implementation-tools/service") {
-        if (!registered(c)) return error(503, kNoConcordia);
         auto body = read_json(rc);
+        const Answers answers(*chains, rc, body.value);
+        if (!registered(c)) return answers.refuse(503, kNoConcordia);
         if (!body.ok) return error(400, body.error);
         const auto code = str_of(body.value, "service_code");
-        if (!code || str::trim(*code).empty()) return error(400, "non-empty service_code (string) required");
+        if (!code || str::trim(*code).empty()) return answers.refuse(400, "non-empty service_code (string) required");
         const auto action = str_of(body.value, "action");
         if (!action || (*action != "start" && *action != "stop" && *action != "restart"))
-            return error(400, "action must be start, stop, or restart");
+            return answers.refuse(400, "action must be start, stop, or restart");
         const Json* note = field(body.value, "note");
-        if (note && !note->is_string()) return error(400, "note must be a string when provided");
-        if (str::utf16_length(str::trim(*code)) > kMaxServiceCode) return error(400, "service_code must be at most 64 characters");
+        if (note && !note->is_string()) return answers.refuse(400, "note must be a string when provided");
+        if (str::utf16_length(str::trim(*code)) > kMaxServiceCode) return answers.refuse(400, "service_code must be at most 64 characters");
         ServiceOperation operation{*c.session_id, str::trim(*code), *action, std::nullopt, c.task_state.branch};
         if (note) operation.note = note->as_string();
-        return operate(operation);
+        if (!answers.chain()) return operate(operation);
+        ChainWork work = service_operate_chain(c.concordia, excubitor(), operation);
+        work.run = [self = shared_from_this(), run = std::move(work.run)](ChainRun& chain) {
+            if (self->operating) return chain.finish_failed("operation-in-progress", Json::object());
+            const Operating place(*self);
+            run(chain);
+        };
+        return answers.begin(std::move(work));
     }
 
     if (method == "POST" && url == "/v1/implementation-tools/review") {
-        if (!registered(c)) return error(503, kNoConcordia);
+        auto body = read_json(rc);
+        const Answers answers(*chains, rc, body.value);
+        if (!registered(c)) return answers.refuse(503, kNoConcordia);
+        if (answers.chain()) return answers.begin(review_submit_chain(c.concordia, *c.session_id));
         return write_json(200, c.concordia->submit_implementation_review(*c.session_id));
     }
 
     if (method == "POST" && url == "/v1/pr/submit") {
-        if (!registered(c)) return error(503, kNoConcordia);
         auto body = read_json(rc);
+        const Answers answers(*chains, rc, body.value);
+        if (!registered(c)) return answers.refuse(503, kNoConcordia);
         if (!body.ok) return error(400, body.error);
         const auto rp = str_of(body.value, "repo_path");
         const std::string repo_path = rp ? str::trim(*rp) : "";
-        if (repo_path.empty()) return error(400, "repo_path (string) required");
+        if (repo_path.empty()) return answers.refuse(400, "repo_path (string) required");
         const Json* branch = field(body.value, "branch");
         if (branch && (!branch->is_string() || str::trim(branch->as_string()).empty()))
-            return error(400, "branch must be a non-empty string when provided");
+            return answers.refuse(400, "branch must be a non-empty string when provided");
+        const auto branch_name = branch ? std::optional<std::string>(str::trim(branch->as_string())) : std::nullopt;
+        if (answers.chain()) return answers.begin(pr_submit_chain(c.concordia, *c.session_id, repo_path, branch_name));
         try {
-            return write_json(200, c.concordia->submit_direct_local_pr(
-                                       *c.session_id, repo_path,
-                                       branch ? std::optional<std::string>(str::trim(branch->as_string())) : std::nullopt));
+            return write_json(200, c.concordia->submit_direct_local_pr(*c.session_id, repo_path, branch_name));
         } catch (const PrSubmissionUnknownError& e) {
             return error(502, e.what());
         }
@@ -675,9 +754,12 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
     if (method == "POST" && url == "/v1/worktree") {
         auto body = read_json(rc);
         if (!body.ok) return error(400, body.error);
-        const auto parsed = structor::parse_worktree_request(body.value);
-        if (!parsed.ok) return error(400, parsed.error);
-        const auto outcome = structor::run_structor(structor::structor_args(parsed.value), proc::current_env());
+        const Answers answers(*chains, rc, body.value);
+        const auto parsed = structor::parse_worktree_request(without_context(body.value));
+        if (!parsed.ok) return answers.refuse(400, parsed.error);
+        const auto operate = [args = structor::structor_args(parsed.value)] { return structor::run_structor(args, proc::current_env()); };
+        if (answers.chain()) return answers.begin(worktree_operate_chain(parsed.value.op, operate));
+        const auto outcome = operate();
         Json out = Json::object({{"op", parsed.value.op}});
         const Json o = outcome.to_json();
         for (const auto& [k, v] : o.members()) out.set(k, v);
@@ -843,9 +925,11 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
     if (method == "POST" && url == "/v1/shutdown") {
         auto body = read_json(rc);
         if (!body.ok) return error(400, body.error);
-        if (!c.shutdown) return error(503, "shutdown not available");
+        const Answers answers(*chains, rc, body.value);
+        if (!c.shutdown) return answers.refuse(503, "shutdown not available");
         const auto request = parse_shutdown_request(body.value);
-        if (!request) return error(400, "invalid shutdown request");
+        if (!request) return answers.refuse(400, "invalid shutdown request");
+        if (answers.chain()) return answers.begin(session_shutdown_chain(c.shutdown, *request));
         // run() answers through the responder before it cleans up; the reply
         // must reach the caller before the process goes away, so the run
         // continues on its own task while this handler returns the reply.
@@ -870,6 +954,10 @@ void Sidecar::close() {
     if (impl->closed) return;
     impl->closed = true;
     impl->closing = true;
+    {
+        rt::JsScope js;
+        impl->chains->close();
+    }
     // No keystrokes from answers that arrive after the stop.
     impl->permissions->dispose();
     try {

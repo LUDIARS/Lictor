@@ -9,8 +9,11 @@ status: draft
 # 実装の道具の API
 
 中の AI が、作業の場所の登録、サービスの操作、審査への提出、PR の提出、worktree の用意を頼む口である。どれも、ほかのサービスか
-子プロセスの終わりを待つので、`チェーン (運び方は未確定)` とする。待ち受け、認証、大きさの上限、共通の error は
+子プロセスの終わりを待つので、チェーンとする。待ち受け、認証、大きさの上限、共通の error は
 [sidecar の共通の契約](sidecar-http-api.md) に従う。
+
+**C++ 版は、要求に `ctx` があるときだけチェーンで答える** ([チェーンの運び方](sidecar-http-api.md#チェーン))。`ctx` が無い要求には、
+今までどおり終わってから今の形で答える。TS 版はチェーンを持たない。
 
 どの API にも共通の値は次のとおり。違うものだけを各節に書く。
 
@@ -56,14 +59,15 @@ binding-write
 
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|
-| `inspect` | - | 必須 | `repository:文字列, branch:文字列` | `invalid-cwd`、`git-not-repository`、`unnamed-branch` (再試行不可)、`git-timeout` (再試行可) | `concordia` | 0.2 秒、上限 20 秒 |
+| `inspect` | - | 必須 | `branch:文字列` | `invalid-cwd`、`git-not-repository`、`unnamed-branch` (再試行不可)、`git-timeout` (再試行可) | `concordia` | 0.2 秒、上限 20 秒 |
 | `save` | `inspect` | 必須 | `projectCode:文字列` | `project-not-registered`、`project-ambiguous`、`stale-session` (再試行不可)、`persistence-failed` (再試行可) | `concordia` | 0.1 秒、上限 5 秒 |
 
 深さは 2、単位の数は 3。
 
 ### 応答とエラー
 
-成功の `data` は `repository`、`branch`、`projectCode`。要求の形の誤りは 400、登録が無ければ 503。
+成功の `data` は `branch`、`projectCode`。失敗の理由は、今の口の `reason` の `_` を `-` に替えた語になる。答えが無ければ `save` が
+`upstream-unavailable`、`effect` は `unknown`。要求の形の誤りは 400、登録が無ければ 503。
 
 今の口は、断られると 409 `{"error":"implementation_bind_failed","reason":…,"stage":…,"binding":"unchanged"|"unknown"}`、結果が
 分からないと 502 `implementation_bind_result_unknown` を返す。`binding` が `unknown` のときは、登録を見てから決める。
@@ -91,7 +95,7 @@ binding-write
 | 口 | `POST /v1/implementation-tools/service`、CLI `lictor cli implement service` |
 | 副作用 | テストの宣言、サービスの状態 |
 | `timeoutMs` | 2100000。Excubitor のビルドの上限 30 分に、宣言、再起動、解放の分を足した |
-| `cancel` | `cooperative`。`operate` が止められる段なら止め、宣言は必ず外す |
+| `cancel` | `none`。Excubitor に頼んだ操作を途中で止める口が無く、宣言を必ず外す必要もあるため |
 | 同時に進める数 | セッションに 1。超えたら `CHAIN_BUSY` |
 
 ### 要求
@@ -119,7 +123,9 @@ service-operate
 | `session` の `operate` | `claim` | 必須 | `state:文字列, version:文字列` | `service-not-found` (再試行不可)、`excubitor-unreachable` (再試行可)、`excubitor-failed` (再試行不可) | `excubitor` のサービス操作。その下に取得、ビルド、起動、生存確認が入る | 数秒〜数分、上限 30 分 |
 | `release` | `session` | 任意 | `released:真偽` | `release-failed` (再試行可。宣言は 60 分で切れる) | `concordia` の `POST /v1/testing/release` | 0.1 秒、上限 30 秒 |
 
-- 深さは 5 まで (`operate` の下に Excubitor の段)。単位の数は 24 以下。`excubitor` に渡す `unitLimit` は 20 とする。
+- 深さは 3、単位の数は 5。Excubitor が段ごとに答えるようになったら、`operate` の下に入れる (深さは 5 まで、`unitLimit` は 20)。
+- `claim` の結果は、成功なら `recorded`、競合なら `conflicts`。`operate` が答えを受け取れなければ `excubitor-outcome-unknown`。
+- `ctx` の無い要求の操作が動いている間は、根が `operation-in-progress` で失敗する。
 - `session` は失敗しても `release` へ進むよう任意とする。根の結果は `session` の `outcome` で決め、操作が失敗していれば根も
   `failed` (`operate-failed`) にする。
 - Concordia が止まっているときの `start` だけは、宣言なしで進めて `recorded:false` を返す。止まった Concordia を起こすためである。
@@ -127,7 +133,7 @@ service-operate
 
 ### 応答とエラー
 
-成功の `data` は `state`、`version`、`claim` (`released`、`release_failed`、`unrecorded`)。要求の形の誤りは 400、登録が無ければ 503。
+`data` は `claim` (`released`、`release_failed`、`unrecorded`)。`state` と `version` は、Excubitor が答えるようになったら足す。要求の形の誤りは 400、登録が無ければ 503。
 
 ### 状態と受け入れケース
 
@@ -197,14 +203,15 @@ review-submit
 
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|
-| `resolve` | - | 必須 | `repository:文字列, branch:文字列` | `binding-missing` (再試行不可) | `concordia` | 0.1 秒、上限 5 秒 |
+| `resolve` | - | 必須 | なし | `binding-missing` (再試行不可)、`concordia-unavailable` (再試行可) | `concordia` | 0.1 秒、上限 5 秒 |
 | `submit` | `resolve` | 必須 | `prId:Id, state:文字列, retried:真偽` | `submit-refused` (再試行不可)、`submit-unknown` (再試行不可。`effect` は `unknown`) | `revisor` の提出 | 1 秒、上限 90 秒 |
 
 深さは 4 まで、単位の数は 8 以下。
 
 ### 応答とエラー、受け入れケース
 
-成功の `data` は `prId`、`state`、`retried`。登録が無ければ 503。
+成功の `data` は `prId`、`state` (`submitted`、`resubmitted`)、`retried`。登録が無ければ 503。Concordia は断った段を分けて答えないので、
+断られたら `submit` を `submit-refused` にし、`result.reason` に語を入れる。
 
 | 入力・状況 | 期待結果 |
 |---|---|
@@ -248,14 +255,14 @@ pr-submit
 
 | 単位 | `after` | 必須 | 結果 | 失敗の理由 | 実行する所 | 目安の時間 |
 |---|---|---|---|---|---|---|
-| `checkout` | - | 必須 | `branch:文字列, head:文字列` | `not-a-checkout`、`branch-missing` (再試行不可) | `concordia` | 0.2 秒、上限 10 秒 |
+| `checkout` | - | 必須 | `branch:文字列` (要求にあるとき) | `concordia-unavailable` (再試行可) | `concordia` | 0.2 秒、上限 10 秒 |
 | `submit` | `checkout` | 必須 | `prId:Id, state:文字列` | `submit-refused` (再試行不可)、`submit-unknown` (再試行不可。`effect` は `unknown`) | `revisor` の提出 | 1 秒、上限 90 秒 |
 
 深さは 4 まで、単位の数は 8 以下。審査の進み具合は、Revisor の側のチェーンで見る。
 
 ### 応答とエラー、受け入れケース
 
-成功の `data` は `prId` と `state`。要求の形の誤りは 400、登録が無ければ 503。
+成功の `data` は `prId`、`state`、`retried`。出さなかった理由は `submit` の `result.reason` に入る。要求の形の誤りは 400、登録が無ければ 503。
 
 | 入力・状況 | 期待結果 |
 |---|---|
@@ -283,7 +290,7 @@ pr-submit
 | 目的 | worktree の作成、片付け、枝の削除を Structor に任せる |
 | 口 | `POST /v1/worktree`、CLI `lictor cli wt` |
 | 副作用 | 作業フォルダ、枝、依存のつなぎ |
-| `timeoutMs` | 180000。Structor を待つ上限 |
+| `timeoutMs` | 185000。Structor を待つ上限 180 秒に、答えを受け取る分を足した |
 | `cancel` | `none`。git の途中で止めない |
 | 同時に進める数 | セッションに 1。超えたら `CHAIN_BUSY` |
 
@@ -312,7 +319,8 @@ worktree-operate
 | `check` | - | 必須 | なし (断る理由は `error` に入る) | `refused` (再試行不可。`detail` に Structor の理由) | Structor (子プロセス) | 0.5 秒、上限 30 秒 |
 | `apply` | `check` | 必須 | `path:文字列, branch:文字列` | `structor-failed` (再試行不可)、`structor-outcome-unknown` (再試行不可。`effect` は `unknown`) | Structor (子プロセス) | 5 秒、上限 150 秒 |
 
-深さは 2、単位の数は 3。Structor が段ごとの結果を出すまでは、`apply` の一つだけで返してよい。
+深さは 2、単位の数は 3。Structor が段ごとの結果を出すまでは、`apply` の一つだけで返す。断った理由も `apply` の失敗 (`refused`、
+`invalid-request`、`structor-unavailable`) になり、`result` に Structor の `code` と `message` が入る。
 
 ### 応答とエラー、受け入れケース
 
@@ -331,7 +339,7 @@ worktree-operate
 | 1 秒以内に終わる `prune` | `succeeded` |
 | 依存のつなぎに 40 秒かかる `add` | 1 秒で `pending`。続きは push |
 | 同じ名前の枝がある `add` | `check` は `failed` (`refused`)。何も作られない |
-| 180 秒で終わらない | `apply` は `timed_out`、`effect` は `unknown`。状態を読んで確かめる |
+| 180 秒で終わらない | `apply` は `failed` (`structor-outcome-unknown`)、`effect` は `unknown`。状態を読んで確かめる |
 
 ### 切り替え
 

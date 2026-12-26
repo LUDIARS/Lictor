@@ -228,7 +228,7 @@ status: draft
 | 副作用 | 登録の解除、CLI のプロセスの木の停止、transcript の保存 |
 | `waitMs` | 1000 |
 | `timeoutMs` | 60000。Windows の木の停止の上限 30 秒に、解除、送り終わり、完了の知らせの各 5 秒と、保存の分を足した |
-| `retainMs` | 0。終わるとプロセスが無くなる。結果は `report` の知らせで Concordia に残る |
+| `retainMs` | セッションが終わるまで。終わるとプロセスが無くなる。結果は `report` の知らせで Concordia に残る |
 | `durable` | `false`。終わりは、登録先が受ける完了の知らせで確かめる |
 | `cancel` | `none` |
 | 同時に進める数 | 1。2 つ目からは `{"ok":true,"already":true}` |
@@ -264,7 +264,8 @@ session-shutdown
 
 ### 応答とエラー
 
-成功の `data` は `archived` (保存した場所か null)。要求の形の誤りは 400 `invalid shutdown request`、止める用意が
+成功の `data` は `archived` (保存した場所か null)。二つ目の要求では `already:true` も入り、段は無い。C++ 版は、要求に `ctx` が
+あるときだけ[チェーン](sidecar-http-api.md#チェーン)で答える。要求の形の誤りは 400 `invalid shutdown request`、止める用意が
 できていない間は 503 `shutdown not available`。
 
 ### 状態と受け入れケース

@@ -183,6 +183,7 @@ target_sources(lictor_core PRIVATE
     src/session_state_skill.cpp
     src/session_store.cpp
     src/sidecar.cpp
+    src/sidecar_chains.cpp
     src/skill_injector.cpp
     src/spawn_context.cpp
     src/startup_inject_gate.cpp
@@ -203,6 +204,7 @@ target_sources(lictor_core PRIVATE
     src/user_activity.cpp
     src/version.cpp
     src/vestigium.cpp
+    src/work_chains.cpp
     src/working_target_relay.cpp
     src/workspace_trust_seed.cpp
     src/wrap.cpp
@@ -273,7 +275,7 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp tests/test_service_operation.cpp tests/test_session_registry.cpp
-        tests/test_launch_stages.cpp)
+        tests/test_launch_stages.cpp tests/test_work_chains.cpp)
     target_link_libraries(lictor_tests PRIVATE lictor_core ludiars_cxx_usage ludiars_cxx_warnings)
     ludiars_cxx_mark_warnings_compliant(lictor_tests)
     add_test(NAME lictor_tests

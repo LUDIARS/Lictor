@@ -62,10 +62,15 @@ std::string excubitor_base_url(const proc::Env& env) {
 }
 
 Json operate_service(ConcordiaClient& concordia, const std::string& excubitor_url, const ServiceOperation& op,
-                     const ServiceOperationTimes& times) {
+                     const ServiceOperationTimes& times, const ServiceOperationWatch& watch) {
     const std::string note = op.note && !str::trim(*op.note).empty() ? str::trim(*op.note) : op.action + " via implementation tool";
     std::optional<std::string> branch;
     if (op.branch && !op.branch->empty()) branch = str::slice_units(*op.branch, kMaxBranchUnits);
+    const auto end = [&](Json out, bool declared) {
+        if (watch.releasing) watch.releasing(out);
+        if (declared) out.set("claim", release_claim(concordia, op, times));
+        return out;
+    };
     bool claimed = false;
     try {
         const Json reply = concordia.testing_claim(op.session_id, op.service_code, branch, str::slice_units(note, kMaxNoteUnits));
@@ -74,20 +79,16 @@ Json operate_service(ConcordiaClient& concordia, const std::string& excubitor_ur
         if (conflicts && conflicts->is_array() && !conflicts->items().empty()) {
             Json out = refused("testing_claim_conflict");
             out.set("conflicts", *conflicts);
-            out.set("claim", release_claim(concordia, op, times));
-            return out;
+            return end(std::move(out), true);
         }
     } catch (const ConcordiaError& e) {
-        if (e.kind == ConcordiaError::Kind::outcome_unknown) {
-            Json out = refused("testing_claim_unavailable");
-            out.set("claim", release_claim(concordia, op, times));
-            return out;
-        }
+        if (e.kind == ConcordiaError::Kind::outcome_unknown) return end(refused("testing_claim_unavailable"), true);
         // A stopped Concordia cannot take a declaration, and starting it is how it comes back.
-        if (e.kind != ConcordiaError::Kind::unavailable || op.action != "start") return refused("testing_claim_unavailable");
+        if (e.kind != ConcordiaError::Kind::unavailable || op.action != "start") return end(refused("testing_claim_unavailable"), false);
     }
-    Json out = control(excubitor_url, op, times.operate_ms);
-    out.set("claim", claimed ? release_claim(concordia, op, times) : "unrecorded");
+    if (watch.claimed) watch.claimed(claimed);
+    Json out = end(control(excubitor_url, op, times.operate_ms), claimed);
+    if (!claimed) out.set("claim", "unrecorded");
     return out;
 }
 

@@ -49,7 +49,7 @@ Json ShutdownResult::to_json() const {
     return Json::object({{"ok", true}, {"archived", archived ? Json(*archived) : Json()}});
 }
 
-ShutdownResult SessionShutdown::run(const ShutdownRequest& request, const ShutdownResponder& respond) {
+ShutdownResult SessionShutdown::run(const ShutdownRequest& request, const ShutdownResponder& respond, const ShutdownWatch& watch) {
     if (started_) {
         ShutdownResult repeated;
         repeated.already = true;
@@ -59,29 +59,28 @@ ShutdownResult SessionShutdown::run(const ShutdownRequest& request, const Shutdo
     started_ = true;
     if (deps_.on_start) deps_.on_start();
 
-    best_effort("Concordia unregister", deps_.unregister);
-    if (!deps_.is_cli_alive || deps_.is_cli_alive() != false) {
-        best_effort("wrapped process termination", deps_.kill);
-    }
+    const auto step = [&](ShutdownStep which, const std::string& label, const std::function<void()>& operation) {
+        if (watch) watch(which, ShutdownProgress::started);
+        const bool ok = !operation || best_effort(label, operation);
+        if (watch) watch(which, ok ? ShutdownProgress::done : ShutdownProgress::failed);
+    };
+    step(ShutdownStep::unregister, "Concordia unregister", deps_.unregister);
+    const bool alive = !deps_.is_cli_alive || deps_.is_cli_alive();
+    step(ShutdownStep::stop, "wrapped process termination", alive ? deps_.kill : std::function<void()>());
+    std::function<void()> flush;
     if (deps_.flush) {
-        const auto flush = deps_.flush;
-        const int timeout_ms = deps_.flush_timeout_ms.value_or(kDefaultFlushTimeoutMs);
-        best_effort("transcript flush", [flush, timeout_ms] { with_timeout(flush, timeout_ms); });
+        flush = [operation = deps_.flush, timeout_ms = deps_.flush_timeout_ms.value_or(kDefaultFlushTimeoutMs)] {
+            with_timeout(operation, timeout_ms);
+        };
     }
-
+    step(ShutdownStep::flush, "transcript flush", flush);
     std::optional<std::string> archived;
-    if (request.archive != false) {
-        try {
-            archived = deps_.archive(normalize_reason(request.reason));
-        } catch (...) {
-            warn("session archive", error_detail(std::current_exception()));
-        }
-    }
+    std::function<void()> archive;
+    if (request.archive != false) archive = [&] { archived = deps_.archive(normalize_reason(request.reason)); };
+    step(ShutdownStep::archive, "session archive", archive);
 
     // 完了通知は「PID を止めてよい」の合図なので、kill / flush / archive の後に出す。
-    if (deps_.report_session_end_done) {
-        best_effort("session-end completion report", deps_.report_session_end_done);
-    }
+    step(ShutdownStep::report, "session-end completion report", deps_.report_session_end_done);
 
     ShutdownResult result;
     result.archived = archived;
@@ -97,11 +96,13 @@ ShutdownResult SessionShutdown::run(const ShutdownRequest& request, const Shutdo
     return result;
 }
 
-void SessionShutdown::best_effort(const std::string& label, const std::function<void()>& operation) {
+bool SessionShutdown::best_effort(const std::string& label, const std::function<void()>& operation) {
     try {
         operation();
+        return true;
     } catch (...) {
         warn(label, error_detail(std::current_exception()));
+        return false;
     }
 }
 
