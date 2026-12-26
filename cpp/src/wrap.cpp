@@ -619,7 +619,8 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
     if (concordia) {
         const auto dispatch = std::make_shared<std::function<void(const Json&)>>();
         *dispatch = [ctx, provider_ptr, S, arm, report_inject_drop, initial_prompt_echo, startup_inject_gate,
-                     pending_question_gate, pending_stat_instructions](const Json& msg) {
+                     pending_question_gate, pending_stat_instructions,
+                     answers = std::weak_ptr<Sidecar>(sidecar)](const Json& msg) {
             ReactorContext rc;
             rc.meta = &ctx->meta;
             rc.title_state = &ctx->title_state;
@@ -666,6 +667,13 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                     return;
                 }
                 initial_prompt_echo->submit(safe, source);
+            };
+            rc.on_answer_permission = [answers](const std::string& request_id, const std::string& decision) {
+                const auto to = answers.lock();
+                if (!to) return;
+                const auto answered = to->answer_permission(request_id, decision);
+                if (!answered.handled) err("lictor: dropped a permission answer (already answered, timed out or unknown)\n");
+                else if (answered.error) err("lictor: dropped a permission answer (" + *answered.error + ")\n");
             };
             rc.on_answer_question = [ctx, provider_ptr, S, arm, report_inject_drop, startup_inject_gate,
                                      pending_question_gate](const AnswerQuestion& aq) {

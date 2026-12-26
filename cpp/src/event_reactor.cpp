@@ -58,6 +58,16 @@ void react_to_event(const Json& ev, ReactorContext& ctx) {
         return;
     }
 
+    if (type == Json("permission.answered")) {
+        if (!own(ev.find("target_session_id"), ctx)) return;
+        const Json* request = ev.find("request_id");
+        const Json* decision = ev.find("decision");
+        if (!request || !request->is_string() || request->as_string().empty()) return;
+        if (!decision || (*decision != Json("allow") && *decision != Json("deny"))) return;
+        if (ctx.on_answer_permission) ctx.on_answer_permission(request->as_string(), decision->as_string());
+        return;
+    }
+
     if (type == Json("question.answered")) {
         const Json* target = ev.find("target_session_id");
         if (!target || !target->is_string()) return;

@@ -966,6 +966,10 @@ void Sidecar::close() {
     }
 }
 
+AnswerOutcome Sidecar::answer_permission(const std::string& request_id, const std::string& decision) {
+    return impl->permissions->answer(request_id, Json(decision));
+}
+
 Sidecar::~Sidecar() = default;
 
 std::shared_ptr<Sidecar> start_sidecar(std::shared_ptr<SidecarContext> ctx) {

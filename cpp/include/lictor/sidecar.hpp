@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "lictor/permission_runtime.hpp"
 #include "lictor/sidecar_context.hpp"
 #include "lictor/text.hpp"
 
@@ -16,6 +17,9 @@ class Sidecar {
 public:
     int port = 0;
     void close();
+    // Same as POST /v1/internal/permission-response, for an answer that came as an event. The js lock is
+    // held by the caller. A request takes one answer; any later one is not handled.
+    AnswerOutcome answer_permission(const std::string& request_id, const std::string& decision);
     ~Sidecar();
 
     struct Impl;
