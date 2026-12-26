@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 env:
-  PORTUS_REF: 0c685221b45284adc28409f7d01e3c82251f614a # Linux build fix (Portus #6)
-  LORICA_REF: e4d363ac6d5ce7097f981d18b2e56c93e60c595d # v0.1.0
+  PORTUS_REF: 2753196cbdb1b20716553c546e0a4fad67d35eb8 # Celeritas と同じ版
+  LORICA_REF: bf6e494bb709b9c567e1f73c40968e35553dffe1 # 契約の実行時 (Lorica::contracts) つき
 
 jobs:
   linux:
@@ -84,6 +84,7 @@ jobs:
 
   # clang でもビルドとテストが通ることを確かめる (AIFormat §C4.11 の想定コンパイラは clang と MSVC)。
   # 19 以上にするのは、 18 では libstdc++ の std::expected が使えないため。
+  # 登録先への接続を入れた実行ファイルは、ここでだけ組み立てる (配る実行ファイルには、まだ入れない)。
   linux-clang:
     runs-on: ubuntu-24.04
     env:
@@ -114,7 +115,7 @@ jobs:
           cmake --build lorica-build --config Release
           cmake --install lorica-build --config Release --prefix "${{ runner.temp }}/lorica"
       - name: Configure
-        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica"
+        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica" -DLICTOR_WITH_REGISTRY=ON
       - name: Build
         run: cmake --build build
       - name: Test
@@ -159,7 +160,7 @@ jobs:
           cmake --build lorica-build --config Release
           cmake --install lorica-build --config Release --prefix "${{ runner.temp }}/lorica"
       - name: Configure
-        run: cmake -S cpp -B build "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica" "-DOPENSSL_ROOT_DIR=${{ env.OPENSSL_ROOT }}" -DOPENSSL_USE_STATIC_LIBS=ON
+        run: cmake -S cpp -B build "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica" "-DOPENSSL_ROOT_DIR=${{ env.OPENSSL_ROOT }}" -DOPENSSL_USE_STATIC_LIBS=ON -DLICTOR_BUILD_REGISTRY_LINK=ON
       - name: Build
         run: cmake --build build --config Release
       - name: Test
@@ -172,6 +173,7 @@ jobs:
           $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
           $deps = & $dumpbin.FullName /dependents build\Release\lictor-cpp.exe
           $deps
+          if ($deps -match 'lorica_contracts') { Write-Error "lictor-cpp.exe is no longer a single file"; exit 1 }
           if ($deps -match 'libssl|libcrypto') { Write-Error "lictor-cpp.exe depends on an OpenSSL DLL"; exit 1 }
           if ($deps -match 'MSVCP\d+|VCRUNTIME\d+|api-ms-win-crt-') { Write-Error "lictor-cpp.exe depends on the VC++ runtime DLLs"; exit 1 }
       - uses: actions/setup-node@v4

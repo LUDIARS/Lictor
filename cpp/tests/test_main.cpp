@@ -36,6 +36,7 @@
 #include "portus/net.hpp"
 #include "check.hpp"
 #include "test_service_operation.hpp"
+#include "test_session_registry.hpp"
 #include "test_session_secret.hpp"
 
 using lictor::tests::check;
@@ -559,6 +560,7 @@ int main(int argc, char** argv) {
     lictor::tests::service_operations();
     lictor::tests::session_secret_values();
     lictor::tests::session_secret_requests();
+    lictor::tests::session_registry_routing();
     std::printf("%d checks, %d failures\n", lictor::tests::g_checks, lictor::tests::g_failures);
     return lictor::tests::g_failures == 0 ? 0 : 1;
 }

@@ -680,7 +680,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
         const auto collaboration = std::make_shared<SessionCollaboration>(
             cid, run_id,
             create_collaboration_transport(concordia->client->cfg.base_url, {},
-                                           [client = concordia->client] { return client->session_auth_headers(); }),
+                                           [client = concordia->client] { return client->concordia_auth_headers(); }),
             [dispatch, cid](const std::string& text) {
                 Json ev = Json::object();
                 ev.set("type", Json("session.inject"));
@@ -873,7 +873,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
         co.cwd = meta.cwd;
         co.env = env;
         if (concordia) {
-            co.concordia_base_url = concordia->client->cfg.base_url;
+            co.concordia_base_url = concordia->client->cfg.session_url();
             co.concordia_headers = [client = concordia->client] { return client->session_auth_headers(); };
             co.lictor_session_id = concordia->id;
         } else {
@@ -1046,7 +1046,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
 
     // Transcript tail — relay the provider's transcript to Concordia.
     if (concordia) {
-        const std::string concordia_base_url = concordia->client->cfg.base_url;
+        const std::string concordia_base_url = concordia->client->cfg.session_url();
         TranscriptTailOptions to;
         to.cwd = meta.cwd;
         to.session_id = concordia->id;

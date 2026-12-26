@@ -737,7 +737,7 @@ Reply Sidecar::Impl::handle(RequestContext& rc) {
         if (!body.ok) return error(400, body.error);
         const Json* qs = field(body.value, "questions");
         const auto pqs = extract_pending_questions(qs ? *qs : Json());
-        const std::string base_url = c.concordia->cfg.base_url;
+        const std::string base_url = c.concordia->cfg.session_url();
         const std::string sid = *c.session_id;
         const http::Headers auth = c.concordia->session_auth_headers(sid);
         if (!c.ask_user_question_disabled) {

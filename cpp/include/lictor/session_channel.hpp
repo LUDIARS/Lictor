@@ -1,6 +1,7 @@
 // Domain: session-coordination
 #pragma once
-// src/session-channel.ts: one Concordia WebSocket per registered session.
+// src/session-channel.ts: one Concordia WebSocket per registered session, or the delivery requests
+// when the session is registered elsewhere.
 #include <functional>
 #include <memory>
 #include <optional>

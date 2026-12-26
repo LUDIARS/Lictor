@@ -31,6 +31,11 @@ constexpr int kDefaultPort = 11111;
 
 std::string enc(const std::string& s) { return str::encode_uri_component(s); }
 
+// The requests about a registered session itself. Everything else is work Concordia does.
+bool goes_to_registry(const std::string& path) {
+    return path == "/v1/sessions" || path.starts_with("/v1/sessions/") || path.starts_with("/v1/stat/");
+}
+
 // Sent, but no usable answer. A read changes nothing, so it may be asked again.
 ConcordiaError::Kind lost_answer(const std::string& method) {
     return method == "GET" ? ConcordiaError::Kind::unavailable : ConcordiaError::Kind::outcome_unknown;
@@ -68,6 +73,7 @@ ConcordiaConfig load_concordia_config(const proc::Env& env) {
     c.port = port;
     c.enabled = get("LICTOR_DISABLE_CONCORDIA").value_or("") != "1";
     c.base_url = "http://" + c.host + ":" + std::to_string(c.port);
+    if (const auto service = get(kRegistryServiceEnv); service && !str::trim(*service).empty()) c.registry_url = kRegistryBase;
     return c;
 }
 
@@ -99,17 +105,23 @@ Json ConcordiaClient::read_reply(const http::Response& res, const std::string& m
 
 Json ConcordiaClient::fetch_json(const std::string& method, const std::string& path, const std::optional<Json>& body,
                                  int timeout_ms, bool diagnose_missing_report) {
+    const bool to_registry = goes_to_registry(path);
     http::Request req;
     req.method = method;
     if (body) req.body = js::stringify(*body);
-    req.headers = session_auth_headers();
+    req.headers = to_registry ? session_auth_headers() : concordia_auth_headers();
     req.timeout_ms = timeout_ms;
-    return read_reply(send(cfg.base_url + path, req), method, path, diagnose_missing_report);
+    return read_reply(send((to_registry ? cfg.session_url() : cfg.base_url) + path, req), method, path, diagnose_missing_report);
 }
 
 http::Headers ConcordiaClient::session_auth_headers(const std::optional<std::string>& session_id) const {
     if (session_id && session_id_ && *session_id != *session_id_) return {};
     return build_session_auth_headers(session_id_, session_secret_);
+}
+
+http::Headers ConcordiaClient::concordia_auth_headers(const std::optional<std::string>& session_id) const {
+    if (!cfg.registry_url.empty()) return {};
+    return session_auth_headers(session_id);
 }
 
 ConcordiaProxyResponse ConcordiaClient::proxy_session_post(const std::string& id, const std::string& path, Json payload,
@@ -118,7 +130,7 @@ ConcordiaProxyResponse ConcordiaClient::proxy_session_post(const std::string& id
     http::Request req;
     req.method = "POST";
     req.body = js::stringify(payload);
-    req.headers = session_auth_headers(id);
+    req.headers = concordia_auth_headers(id);
     req.timeout_ms = timeout_ms;
     const http::Response res = send(cfg.base_url + path, req);
     const std::string text = redact_secrets(res.body, std::array{session_secret_});
@@ -145,8 +157,9 @@ RegisteredSession ConcordiaClient::register_session(const ConcordiaSessionRegist
     http::Request req;
     req.method = "POST";
     req.body = js::stringify(payload.to_json());
-    req.headers = build_register_headers(payload.metadata, owner_stamp);
-    const Json res = read_reply(send(cfg.base_url + path, req, owner_stamp), req.method, path, false, owner_stamp);
+    // The stamp proves the launch to Concordia; another registry has no use for it.
+    if (cfg.registry_url.empty()) req.headers = build_register_headers(payload.metadata, owner_stamp);
+    const Json res = read_reply(send(cfg.session_url() + path, req, owner_stamp), req.method, path, false, owner_stamp);
     session_id_ = payload.id;
     const Json* secret = res.find("session_secret");
     session_secret_ = normalize_session_secret(secret && secret->is_string() ? std::optional(secret->as_string()) : std::nullopt);
@@ -224,7 +237,7 @@ Json ConcordiaClient::inquiry(const ConcordiaInquiryPayload& payload) {
 }
 
 Json ConcordiaClient::bind_implementation(const std::string& id, const std::string& cwd, const std::string& task) {
-    return request_implementation_bind(cfg.base_url, id, cwd, task, session_auth_headers(id));
+    return request_implementation_bind(cfg.base_url, id, cwd, task, concordia_auth_headers(id));
 }
 
 Json ConcordiaClient::testing_claim(const std::string& id, const std::string& service,
@@ -244,7 +257,7 @@ Json ConcordiaClient::submit_implementation_review(const std::string& id) {
 
 Json ConcordiaClient::submit_direct_local_pr(const std::string& id, const std::string& repo_path,
                                              const std::optional<std::string>& branch) {
-    return request_direct_local_pr(cfg.base_url, id, repo_path, branch, session_auth_headers(id));
+    return request_direct_local_pr(cfg.base_url, id, repo_path, branch, concordia_auth_headers(id));
 }
 
 Json ConcordiaClient::permission_request(const std::string& id, const std::string& request_id,

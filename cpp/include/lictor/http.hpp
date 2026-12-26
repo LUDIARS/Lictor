@@ -41,6 +41,13 @@ struct Request {
 };
 
 Response request(const std::string& url, const Request& req);
+
+// Carries the requests whose URL is `base` + path some other way than HTTP. Called without the js
+// lock, from any thread; it throws NetworkError as request() does.
+using Transport = std::function<Response(const std::string& path, const Request& req)>;
+// Replaces an earlier transport of the same base; an empty one takes it away.
+void mount(const std::string& base, Transport transport);
+
 // JSON.stringify(body) POST helper.
 Response post_json(const std::string& url, const Json& body, int timeout_ms = 0, Headers headers = {});
 
