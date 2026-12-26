@@ -26,7 +26,16 @@ struct ConcordiaConfig {
     int port = 0;
     std::string base_url;
     bool enabled = true;
+    // Where this session is registered: its events, questions, transcript and deliveries. Empty: Concordia.
+    std::string registry_url;
+
+    const std::string& session_url() const { return registry_url.empty() ? base_url : registry_url; }
 };
+
+// The base of a registry reached over the service link (registry_link.hpp), not over HTTP.
+inline constexpr const char* kRegistryBase = "registry:";
+// The registry's service code. Unset: sessions are registered at Concordia.
+inline constexpr const char* kRegistryServiceEnv = "LICTOR_REGISTRY_SERVICE";
 
 ConcordiaConfig load_concordia_config(const proc::Env& env);
 ConcordiaConfig load_concordia_config();  // process.env
@@ -79,6 +88,9 @@ public:
     // The session id and secret headers of the registered session. Empty when
     // Concordia issued no secret or session_id is another session's.
     http::Headers session_auth_headers(const std::optional<std::string>& session_id = std::nullopt) const;
+    // The same for a request that goes to Concordia whatever the registry is. Empty when the session is
+    // registered elsewhere: that secret is not Concordia's to see.
+    http::Headers concordia_auth_headers(const std::optional<std::string>& session_id = std::nullopt) const;
     std::optional<Json> unregister(const std::string& id);  // nullopt on any failure
     void report_session_end_done(const std::string& id);
     void patch_session(const std::string& id, const SessionPatch& patch, int timeout_ms = 0);

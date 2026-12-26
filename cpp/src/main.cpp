@@ -23,6 +23,10 @@
 #include "lictor/version.hpp"
 #include "lictor/vestigium.hpp"
 #include "lictor/wrap.hpp"
+#ifdef LICTOR_WITH_REGISTRY
+#include "lictor/process.hpp"
+#include "lictor/registry/registry_link.hpp"
+#endif
 
 namespace {
 
@@ -212,6 +216,9 @@ int main(int argc, char** argv) {
     {
         lictor::rt::JsScope js;
         try {
+#ifdef LICTOR_WITH_REGISTRY
+            lictor::registry::mount_registry(lictor::proc::current_env());
+#endif
             code = run_main(args);
         } catch (const std::exception& e) {
             std::fputs((std::string("lictor: ") + e.what() + "\n").c_str(), stderr);

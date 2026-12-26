@@ -108,6 +108,7 @@ target_sources(lictor_core PRIVATE
     src/contracts/contract_runtime.cpp
     src/cost_one_shot.cpp
     src/delegation_inject.cpp
+    src/delivery_channel.cpp
     src/event_reactor.cpp
     src/exit_deadline.cpp
     src/fs_rpc.cpp
@@ -246,14 +247,44 @@ include(cmake/deps/sqlite.cmake)
 add_executable(lictor-cpp src/main.cpp)
 target_link_libraries(lictor-cpp PRIVATE lictor_core ludiars_cxx_usage ludiars_cxx_warnings)
 
+# The service link to a session registry (Celeritas). Its contracts runtime (Lorica::contracts) is a
+# shared library, so a lictor-cpp with the link needs that file beside it: the packages are built
+# without it until the registry is in use.
+option(LICTOR_WITH_REGISTRY "lictor-cpp can register its sessions over the service link" OFF)
+option(LICTOR_BUILD_REGISTRY_LINK "Build the service link and its tests" ${LICTOR_WITH_REGISTRY})
+if(LICTOR_WITH_REGISTRY AND NOT LICTOR_BUILD_REGISTRY_LINK)
+    message(FATAL_ERROR "LICTOR_WITH_REGISTRY needs LICTOR_BUILD_REGISTRY_LINK")
+endif()
+if(LICTOR_BUILD_REGISTRY_LINK)
+    include(cmake/deps/celeritas.cmake)
+    add_library(lictor_registry STATIC src/registry/registry_link.cpp)
+    target_link_libraries(lictor_registry PUBLIC ludiars_cxx_usage lictor_core PRIVATE Celeritas::celeritas ludiars_cxx_warnings)
+    lorica_harden_target(lictor_registry)
+    ludiars_cxx_mark_warnings_compliant(lictor_registry)
+endif()
+if(LICTOR_WITH_REGISTRY)
+    target_link_libraries(lictor-cpp PRIVATE lictor_registry)
+    target_compile_definitions(lictor-cpp PRIVATE LICTOR_WITH_REGISTRY)
+    lictor_copy_contracts_runtime(lictor-cpp)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp tests/test_service_operation.cpp)
+    add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp tests/test_service_operation.cpp tests/test_session_registry.cpp)
     target_link_libraries(lictor_tests PRIVATE lictor_core ludiars_cxx_usage ludiars_cxx_warnings)
     ludiars_cxx_mark_warnings_compliant(lictor_tests)
     add_test(NAME lictor_tests
              COMMAND lictor_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/sanitizer-cases.json
                      ${CMAKE_CURRENT_SOURCE_DIR}/tests/node-cases.json)
+    if(LICTOR_BUILD_REGISTRY_LINK)
+        find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+        add_executable(lictor_registry_tests tests/test_registry_link.cpp)
+        target_link_libraries(lictor_registry_tests PRIVATE lictor_registry Celeritas::celeritas OpenSSL::Crypto ludiars_cxx_usage ludiars_cxx_warnings)
+        ludiars_cxx_mark_warnings_compliant(lictor_registry_tests)
+        lictor_copy_contracts_runtime(lictor_registry_tests)
+        add_test(NAME lictor_registry_tests COMMAND lictor_registry_tests)
+        set_tests_properties(lictor_registry_tests PROPERTIES TIMEOUT 120)
+    endif()
 endif()
 
 ludiars_cxx_mark_warnings_compliant(lictor_core lictor-cpp)

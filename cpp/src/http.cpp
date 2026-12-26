@@ -1,12 +1,48 @@
 // Domain: native-runtime
 #include "lictor/http.hpp"
 
+#include <algorithm>
+#include <memory>
+#include <mutex>
+
 #include "lictor/rt.hpp"
 #include "portus/net.hpp"
 
 namespace lictor::http {
 
+namespace {
+struct Mounts {
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::shared_ptr<const Transport>>> entries;
+};
+Mounts& mounts() {
+    static Mounts* m = new Mounts();  // lives until exit, like rt::loop()
+    return *m;
+}
+}  // namespace
+
+void mount(const std::string& base, Transport transport) {
+    std::lock_guard lock(mounts().mu);
+    std::erase_if(mounts().entries, [&](const auto& e) { return e.first == base; });
+    if (transport) mounts().entries.emplace_back(base, std::make_shared<const Transport>(std::move(transport)));
+}
+
 Response request(const std::string& url, const Request& req) {
+    if (!url.starts_with("http://") && !url.starts_with("https://")) {
+        std::shared_ptr<const Transport> transport;
+        std::string path;
+        {
+            std::lock_guard lock(mounts().mu);
+            for (const auto& [base, carried] : mounts().entries) {
+                if (!url.starts_with(base)) continue;
+                transport = carried;
+                path = url.substr(base.size());
+            }
+        }
+        if (!transport) throw NetworkError("nothing in this process carries requests to " + url.substr(0, url.find('/')), false);
+        rt::Await a;
+        return (*transport)(path, req);
+    }
     portus::FetchRequest fr;
     fr.method = req.method;
     if (req.body) {
