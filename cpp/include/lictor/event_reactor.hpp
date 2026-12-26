@@ -46,6 +46,8 @@ struct ReactorContext {
     std::function<void(const std::string& text, const std::optional<std::string>& source)> on_inject;  // optional
     std::function<void(const AnswerQuestion&)> on_answer_question;                                     // optional
     std::function<void(const TaskCompletion&)> on_task_completion;                                     // optional
+    // optional: the answer to a permission this session asked for; decision is "allow" or "deny"
+    std::function<void(const std::string& request_id, const std::string& decision)> on_answer_permission;
     std::function<void()> on_stop;  // optional: whoever launched this session asks it to end
 };
 

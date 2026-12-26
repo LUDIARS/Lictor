@@ -39,6 +39,7 @@
 #include "test_launch_stages.hpp"
 #include "test_work_chains.hpp"
 #include "test_link_pipe.hpp"
+#include "test_permission_answer.hpp"
 #include "test_session_registry.hpp"
 #include "test_session_secret.hpp"
 
@@ -560,6 +561,7 @@ int main(int argc, char** argv) {
     sidecar_routes();
     relays_do_not_block_the_sidecar();
     relay_failures();
+    lictor::tests::permission_answers();
     lictor::tests::service_operations();
     lictor::tests::session_secret_values();
     lictor::tests::session_secret_requests();

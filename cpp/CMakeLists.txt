@@ -276,7 +276,7 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp tests/test_service_operation.cpp tests/test_session_registry.cpp
+    add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp tests/test_permission_answer.cpp tests/test_service_operation.cpp tests/test_session_registry.cpp
         tests/test_launch_stages.cpp tests/test_work_chains.cpp tests/test_link_pipe.cpp)
     target_link_libraries(lictor_tests PRIVATE lictor_core ludiars_cxx_usage ludiars_cxx_warnings)
     ludiars_cxx_mark_warnings_compliant(lictor_tests)

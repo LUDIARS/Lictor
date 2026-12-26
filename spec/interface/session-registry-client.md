@@ -46,6 +46,8 @@ WebSocket の代わりに、Lictor から「ここまで受け取った。次が
 
 - 配送には番号が付く。受け取り終えた番号だけを次の要求で告げるので、接続が切れても抜けない。
 - つながった直後に `{ type: "hello", registered: true }` を 1 度渡す。ほかの部分は、WebSocket のときと同じ順に動く。
+- 許可の答えも配送で届く。形は `{ type: "permission.answered", target_session_id, request_id, decision }` で、`decision` は `allow` か `deny`。
+  効き方は sidecar の `POST /v1/internal/permission-response` と同じで、1 つの許可に 1 度だけ効く ([許可プロキシ](../feature/permission-proxy.md#経路))。
 - 失敗したら 1 秒から 30 秒まで空けて聞き直す。資格が断られたときも、聞き直す。セッションが終わったと言われたら、止める。
 
 | 入力・状況 | 期待結果 |
@@ -56,4 +58,6 @@ WebSocket の代わりに、Lictor から「ここまで受け取った。次が
 | 配送の途中で接続が切れる | つなぎ直した後、同じ番号の次から届く |
 | 登録先が止まっている | 登録に失敗し、単独で動く |
 | 登録の札が無い | 起動の段を知らせない |
+| 自分の許可への `permission.answered` が届く | `allow` は Enter、`deny` は ESC を 1 度だけ打つ |
+| 同じ答えがもう一度届く、知らない許可、ほかのセッション宛て、10 分を過ぎた許可 | 何も打たない |
 | 自分宛ての `session.stop` が届く | 登録先が起動したセッションなら、記録を残して終える。ほかでは何もしない |

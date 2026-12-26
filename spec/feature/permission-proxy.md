@@ -44,6 +44,9 @@ Notification hook は **Claude が人間の入力待ちで止まったとき** �
    `/v1/internal/permission-response` に返る。 Notification 起点の要求は hook を掴んで
    いないので、 [`../../src/permission-answer.ts`](../../src/permission-answer.ts) の
    固定シーケンスを TUI へ打鍵する。
+   登録先を分けた C++ 版では、回答は sidecar ではなく配送の `permission.answered` で届く
+   ([登録先](../interface/session-registry-client.md#配送))。その後の扱いは同じ。
+   - 1 つの要求に効く回答は 1 つだけ。2 度目からは打鍵しない。
    - `allow` → Enter (既定選択のまま。 選択肢構成が変わっても誤爆しない)
    - `deny` → ESC
    - `ask` → 打鍵しない (人間が TUI で決める)
