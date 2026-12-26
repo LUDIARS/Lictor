@@ -250,6 +250,6 @@ int main() {
         Registry registry(registry_keys, own_keys, name);
         over_the_link(env, registry);
     }
-    std::printf("%d checks, %d failures\n", lictor::tests::g_checks, lictor::tests::g_failures);
+    std::printf("%d checks, %d failures\n", lictor::tests::g_checks.load(), lictor::tests::g_failures.load());
     lictor::rt::exit_process(lictor::tests::g_failures == 0 ? 0 : 1);
 }

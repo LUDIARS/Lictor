@@ -64,6 +64,26 @@ sidecar のどの口にも効く決まりをまとめる。口の一覧は [API 
 | 503 | `Concordia not registered for this session` | 登録が無い (単独で動いている) | 不可 | Concordia を使わずに続ける |
 | 503 | `pty not available — sidecar not wrapping a claude session` | 端末を包んでいない | 不可 | 入力の口を使わない |
 
+## チェーン
+
+C++ 版は、時間のかかる仕事を、段の状態で返せる。対象は [`work.*`](sidecar-work.md) の 5 つと
+[`session.shutdown.run`](sidecar-session.md#sessionshutdownrun)。封筒と段の意味は AIFormat の `protocol/stateful-process-chain.md`、
+JSON の形と HTTP の対応は `protocol/chain-carriage.md` の「画面: HTTPS」に従う。
+
+| 操作 | 口 |
+|---|---|
+| 始める | 今の口に、項目と並べて `ctx: { chain, call, unitLimit, waitMs }` を足す。`chain` は UUID、`call` は `"1"`、`unitLimit` は 256 |
+| 続きを読む | `GET /api/chains/{chain}/{call}?afterSeq=<整数>`。その時の状態をすぐ返す。2 秒以上空けて繰り返す |
+| 取り消す | `POST /api/chains/{chain}/{call}/cancel`。今はどの操作も `CHAIN_CANCEL_UNSUPPORTED` |
+
+- `ctx` が無ければ、今までの口として動く。応答の形も待ち方も変わらない。
+- `waitMs` までに終われば結果を、終わらなければ途中の段を `pending` で返す。仕事は続く。`waitMs` は 10 秒まで。
+- 同じ `chain` で送り直しても、二度は動かない。内容が違えば `CHAIN_CONFLICT`。
+- 操作の種類ごとに、同時に進めるのは 1 つ。超えたら 429 `CHAIN_BUSY`。
+- error の形は `{"error":{"code","retryable","message"}}`。本文が JSON でないか大きすぎるときだけ、上の表の形になる。
+- 持ち主は空とする。届くのは同じ PC の利用者だけで、互いのチェーンを読んでよい。
+- 結果はメモリにだけ置く。セッションが終われば読めない。
+
 ## 共通の受け入れケース
 
 | 入力・状況 | 期待結果 |

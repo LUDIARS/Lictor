@@ -175,6 +175,7 @@ void deliveries() {
 }  // namespace
 
 void session_registry_routing() {
+    const rt::JsScope js;
     settings();
     without_a_transport();
     routing();

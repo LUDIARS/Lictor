@@ -203,6 +203,7 @@ void stop_request() {
 }  // namespace
 
 void launch_stages() {
+    const rt::JsScope js;
     whole_launch();
     shorter_launches();
     failures();

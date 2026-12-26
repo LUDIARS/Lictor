@@ -37,14 +37,19 @@ struct ShutdownResult {
 
 using ShutdownResponder = std::function<void(const ShutdownResult&)>;
 
+enum class ShutdownStep { unregister, stop, flush, archive, report };
+enum class ShutdownProgress { started, done, failed };
+// Told of every step, in order. A step with nothing to do is done at once.
+using ShutdownWatch = std::function<void(ShutdownStep, ShutdownProgress)>;
+
 class SessionShutdown {
 public:
     explicit SessionShutdown(ShutdownDependencies deps) : deps_(std::move(deps)) {}
     // respond (optional) is called before cleanup so the HTTP reply goes out first.
-    ShutdownResult run(const ShutdownRequest& request = {}, const ShutdownResponder& respond = {});
+    ShutdownResult run(const ShutdownRequest& request = {}, const ShutdownResponder& respond = {}, const ShutdownWatch& watch = {});
 
 private:
-    void best_effort(const std::string& label, const std::function<void()>& operation);
+    bool best_effort(const std::string& label, const std::function<void()>& operation);
     void warn(const std::string& label, const std::string& detail);
     ShutdownDependencies deps_;
     bool started_ = false;
