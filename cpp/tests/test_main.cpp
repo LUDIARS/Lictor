@@ -565,6 +565,6 @@ int main(int argc, char** argv) {
     lictor::tests::session_registry_routing();
     lictor::tests::launch_stages();
     lictor::tests::work_chains();
-    std::printf("%d checks, %d failures\n", lictor::tests::g_checks, lictor::tests::g_failures);
+    std::printf("%d checks, %d failures\n", lictor::tests::g_checks.load(), lictor::tests::g_failures.load());
     return lictor::tests::g_failures == 0 ? 0 : 1;
 }
