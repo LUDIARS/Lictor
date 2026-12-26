@@ -57,6 +57,8 @@
     { "glob": "cpp/**/permission*", "layer": "domain-logic" },
     { "glob": "cpp/**/pr_submit.*", "layer": "domain-logic" },
     { "glob": "cpp/**/provider*", "layer": "domain-logic" },
+    { "glob": "cpp/**/link/link_main.*", "layer": "application" },
+    { "glob": "cpp/**/link/**", "layer": "domain-logic" },
     { "glob": "cpp/**/registry_link.*", "layer": "domain-logic" },
     { "glob": "cpp/**/repo*", "layer": "domain-logic" },
     { "glob": "cpp/**/runtime*", "layer": "domain-logic" },

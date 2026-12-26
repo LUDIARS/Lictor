@@ -32,7 +32,7 @@ struct ConcordiaConfig {
     const std::string& session_url() const { return registry_url.empty() ? base_url : registry_url; }
 };
 
-// The base of a registry reached over the service link (registry_link.hpp), not over HTTP.
+// The base of a registry reached over the registry link (link/client.hpp), not over HTTP.
 inline constexpr const char* kRegistryBase = "registry:";
 // The registry's service code. Unset: sessions are registered at Concordia.
 inline constexpr const char* kRegistryServiceEnv = "LICTOR_REGISTRY_SERVICE";

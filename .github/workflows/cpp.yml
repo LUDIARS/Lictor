@@ -84,7 +84,7 @@ jobs:
 
   # clang でもビルドとテストが通ることを確かめる (AIFormat §C4.11 の想定コンパイラは clang と MSVC)。
   # 19 以上にするのは、 18 では libstdc++ の std::expected が使えないため。
-  # 登録先への接続を入れた実行ファイルは、ここでだけ組み立てる (配る実行ファイルには、まだ入れない)。
+  # 登録先への常駐 (lictor-link) は、ここと windows でだけ組み立てる (まだ配らない)。
   linux-clang:
     runs-on: ubuntu-24.04
     env:
@@ -115,11 +115,13 @@ jobs:
           cmake --build lorica-build --config Release
           cmake --install lorica-build --config Release --prefix "${{ runner.temp }}/lorica"
       - name: Configure
-        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica" -DLICTOR_WITH_REGISTRY=ON
+        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica" -DLICTOR_BUILD_REGISTRY_LINK=ON
       - name: Build
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Test the link with several accounts
+        run: sudo sh cpp/tests/link-accounts.sh build
 
   windows:
     runs-on: windows-latest
@@ -165,6 +167,9 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Test the link with several accounts
+        shell: pwsh
+        run: cpp/tests/link-accounts.ps1 build/Release
       # OpenSSL と C++ ランタイムが静的に入っていること (それらの DLL に依存しない) を確かめる
       - name: Check no OpenSSL / VC++ runtime DLL dependency
         shell: pwsh

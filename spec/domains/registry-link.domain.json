@@ -1,0 +1,16 @@
+{
+  "name": "registry-link",
+  "description": "セッションの登録先への要求を取り次ぐ、 PC に 1 つの常駐 (lictor-link) と、 そこへ渡す Lictor の側の口。 サービスの鍵と資格は、 専用の利用者で動く常駐だけが持つ。 中の AI は Lictor と同じ利用者で動くので、 Lictor の側には秘密の値を置かない。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    { "pathPattern": "(^|/)cpp/(?:include/lictor|src)/link/[a-z_]+\\.(?:cpp|hpp)$" },
+    { "pathPattern": "(^|/)cpp/tests/(?:test_link_pipe|test_registry_link|link_accounts_test)\\.(?:cpp|hpp)$" }
+  ],
+  "cardTemplate": "Summarise the registry-link domain: one lictor-link per PC, under an account of its own, holds Lictor's service key and credential; Lictors only hand it requests about their sessions over a pipe whose two ends check each other's account.",
+  "specRefs": [
+    "SPEC-REGISTRY-LINK",
+    "spec/interface/registry-link.md",
+    "spec/interface/session-registry-client.md"
+  ]
+}

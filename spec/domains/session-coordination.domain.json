@@ -7,7 +7,7 @@
     { "pathPattern": "(^|/)src/(session-collaboration|collaboration-transport)\\.ts$" },
     { "pathPattern": "(^|/)tests/(session-collaboration|collaboration-transport|collaboration-sidecar)\\.test\\.ts$" },
     { "pathPattern": "(^|/)src/implementation-bind\\.ts$" },
-    { "pathPattern": "(^|/)cpp/tests/test_(?:launch_stages|registry_link|service_operation|session_registry|session_secret|work_chains)\\.(?:cpp|hpp)$" },
+    { "pathPattern": "(^|/)cpp/tests/test_(?:launch_stages|service_operation|session_registry|session_secret|work_chains)\\.(?:cpp|hpp)$" },
     { "pathPattern": "(^|/)cpp/(?:include/lictor|src)/registry/registry_link\\.(?:cpp|hpp)$" },
     { "pathPattern": "(^|/)tests/implementation-(bind|tools)\\.test\\.ts$" },
     {

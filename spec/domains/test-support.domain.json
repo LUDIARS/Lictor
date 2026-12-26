@@ -14,7 +14,7 @@
       "pathPattern": "(^|/)tests/(?:local-server|smoke-roundtrip|smoke-sidecar)\\.mjs$"
     },
     {
-      "pathPattern": "(^|/)cpp/tests/(?!test_(?:launch_stages|registry_link|service_operation|session_registry|session_secret|work_chains)\\.)[^/]+$"
+      "pathPattern": "(^|/)cpp/tests/(?!test_(?:launch_stages|link_pipe|registry_link|service_operation|session_registry|session_secret|work_chains)\\.|link_accounts_test\\.)[^/]+$"
     }
   ],
   "specRefs": [
