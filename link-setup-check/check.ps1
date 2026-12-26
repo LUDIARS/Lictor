@@ -27,7 +27,7 @@ $arguments = @{ From = $from; Client = 'lictor-t-app'; Registry = 'registry'; Re
     AuthorityKey = ('a' * 64); ClientId = 'id'; ClientSecret = (ConvertTo-SecureString $secret -AsPlainText -Force) }
 
 # 失敗したら戻る (常駐が始まらない設定)
-$broken = $arguments.Clone(); $broken.Client = 'NT AUTHORITY\SYSTEM'; $broken.Registry = ' '
+$broken = $arguments.Clone(); $broken.Registry = ' '
 $failed = $false
 try { & $setup @broken 3>&1 | Out-String } catch { $failed = $true; "refused: $($_.Exception.Message)" }
 Check $failed 'a setup that cannot start says so'

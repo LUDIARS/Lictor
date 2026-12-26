@@ -33,6 +33,42 @@ $program = Join-Path $env:ProgramFiles 'LictorLink'
 $data = Join-Path $env:ProgramData 'LictorLink'
 $mark = 'Lictor link (link-setup.ps1)'
 
+# タスクとして動くための権利 (バッチ ジョブとしてログオン) だけを、専用の利用者に足す・外す。
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+public static class LictorLinkRights {
+    [StructLayout(LayoutKind.Sequential)] struct Text { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+    [StructLayout(LayoutKind.Sequential)] struct Attributes { public int Length; public IntPtr Root; public IntPtr Name; public int Flags; public IntPtr Descriptor; public IntPtr Quality; }
+    [DllImport("advapi32.dll")] static extern int LsaOpenPolicy(IntPtr system, ref Attributes attributes, int access, out IntPtr policy);
+    [DllImport("advapi32.dll")] static extern int LsaAddAccountRights(IntPtr policy, byte[] sid, Text[] rights, int count);
+    [DllImport("advapi32.dll")] static extern int LsaRemoveAccountRights(IntPtr policy, byte[] sid, [MarshalAs(UnmanagedType.U1)] bool all, Text[] rights, int count);
+    [DllImport("advapi32.dll")] static extern int LsaClose(IntPtr policy);
+    [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(int status);
+    public static void Set(string account, bool grant) {
+        const string right = "SeBatchLogonRight";
+        const int lookupNames = 0x800, createAccount = 0x10;
+        var sid = new SecurityIdentifier(account);
+        var bytes = new byte[sid.BinaryLength];
+        sid.GetBinaryForm(bytes, 0);
+        var attributes = new Attributes { Length = Marshal.SizeOf(typeof(Attributes)) };
+        IntPtr policy;
+        Check(LsaOpenPolicy(IntPtr.Zero, ref attributes, lookupNames | createAccount, out policy));
+        IntPtr buffer = Marshal.StringToHGlobalUni(right);
+        try {
+            var rights = new[] { new Text { Length = (ushort)(right.Length * 2), MaximumLength = (ushort)(right.Length * 2 + 2), Buffer = buffer } };
+            Check(grant ? LsaAddAccountRights(policy, bytes, rights, 1) : LsaRemoveAccountRights(policy, bytes, false, rights, 1));
+        } finally {
+            Marshal.FreeHGlobal(buffer);
+            LsaClose(policy);
+        }
+    }
+    static void Check(int status) { if (status != 0) throw new Win32Exception(LsaNtStatusToWinError(status)); }
+}
+'@
+
 function Test-Admin {
     $me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -46,7 +82,11 @@ function Remove-Link {
     # タスクを止めても残った物。置いた場所の実行ファイルだけを止める。
     Get-Process -Name 'lictor-link' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $program 'lictor-link.exe') } | Stop-Process -Force
     $user = Get-LocalUser -Name $account -ErrorAction SilentlyContinue
-    if ($user -and $user.Description -eq $mark) { Remove-LocalUser -Name $account }
+    if ($user -and $user.Description -eq $mark) {
+        # 権利が付く前に失敗していることもある。
+        try { [LictorLinkRights]::Set($user.SID.Value, $false) } catch { Write-Verbose "$_" }
+        Remove-LocalUser -Name $account
+    }
     foreach ($folder in $program, $data) {
         for ($i = 0; (Test-Path $folder) -and $i -lt 20; $i++) {
             Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
@@ -104,6 +144,7 @@ try {
     New-LocalUser -Name $account -Description $mark -Password (ConvertTo-SecureString $password -AsPlainText -Force) `
         -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires | Out-Null
     $sid = (Get-LocalUser -Name $account).SID.Value
+    [LictorLinkRights]::Set($sid, $true)
 
     # ---- 2. 実行ファイル ----
     New-Guarded $program @{ $sid = 'ReadAndExecute' }

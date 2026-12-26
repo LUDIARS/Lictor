@@ -37,6 +37,13 @@ jobs:
           cmake --install lorica-build --config Release --prefix "${{ runner.temp }}/lorica"
       - run: cmake -S cpp -B build "-DPORTUS_SOURCE_DIR=${{ github.workspace }}/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=${{ runner.temp }}/lorica" "-DOPENSSL_ROOT_DIR=${{ env.OPENSSL_ROOT }}" -DOPENSSL_USE_STATIC_LIBS=ON -DLICTOR_BUILD_REGISTRY_LINK=ON
       - run: cmake --build build --config Release --target lictor-link lictor_link_accounts_test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: link-binaries
+          path: |
+            build/Release/*.exe
+            build/Release/*.dll
+          retention-days: 1
       - name: Check the setup (Windows PowerShell)
         shell: powershell
         run: .\link-setup-check\check.ps1 build\Release
