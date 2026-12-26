@@ -52,7 +52,6 @@ void run(const std::string& path) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    lictor::link::seal_process();
     const auto args = lictor::platform::args_utf8(argc, argv);
     if (args.size() == 1 && args[0] == "--version") {
         std::puts(lictor::kLictorVersion);
@@ -63,6 +62,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
+        lictor::link::seal_process();
         run(args[1]);
         return 0;
     } catch (const std::exception& e) {

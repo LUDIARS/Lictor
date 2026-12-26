@@ -26,8 +26,8 @@ enum class Guard {
 // another account could. The administrators of the PC do not count: nothing here keeps them out.
 std::string read_guarded(const std::string& path, Guard guard, const std::string& what);
 
-// Keeps the memory of this process, which holds the key, out of core dumps and debuggers where the
-// system can.
+// Keeps other accounts, core dumps and debuggers away from the memory of this process, which will
+// hold the key. Call it before anything else. Throws LinkError when it cannot.
 void seal_process();
 
 }  // namespace lictor::link

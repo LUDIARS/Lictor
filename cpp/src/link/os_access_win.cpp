@@ -125,7 +125,27 @@ std::string read_guarded(const std::string& path, Guard guard, const std::string
     return out;
 }
 
-// Another account cannot open this process, and Windows writes no dump of it by default.
-void seal_process() {}
+// By default Windows lets every program of the same logon session read a process, whatever its account:
+// one that `runas` or a launcher started shares the session with whoever started it. So say who may.
+void seal_process() {
+    const std::string me = own_account();
+    const std::string rule = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;" + me + ")";
+    PSECURITY_DESCRIPTOR raw = nullptr;
+    HANDLE raw_token = nullptr;
+    BOOL present = FALSE;
+    BOOL defaulted = FALSE;
+    TOKEN_DEFAULT_DACL list{};
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(win::widen(rule).c_str(), SDDL_REVISION_1, &raw, nullptr)) throw LinkError("the link cannot guard its own process");
+    const win::LocalMemory hold(raw);
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_ADJUST_DEFAULT, &raw_token)) throw LinkError("the link cannot guard its own process");
+    const win::Handle token(raw_token);
+    const auto guard = [&list](HANDLE object) {
+        return ::SetSecurityInfo(object, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr, list.DefaultDacl, nullptr) == ERROR_SUCCESS;
+    };
+    // The token's list is what later threads and events get.
+    if (!::GetSecurityDescriptorDacl(raw, &present, &list.DefaultDacl, &defaulted) || !present || !guard(::GetCurrentProcess()) || !guard(::GetCurrentThread()) ||
+        !::SetTokenInformation(token.get(), TokenDefaultDacl, &list, sizeof(list)))
+        throw LinkError("the link cannot guard its own process");
+}
 
 }  // namespace lictor::link

@@ -77,10 +77,11 @@ std::string read_guarded(const std::string& path, Guard guard, const std::string
 
 void seal_process() {
     const rlimit none{0, 0};
-    (void)::setrlimit(RLIMIT_CORE, &none);
+    bool sealed = ::setrlimit(RLIMIT_CORE, &none) == 0;
 #ifdef __linux__
-    (void)::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+    sealed = ::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 && sealed;
 #endif
+    if (!sealed) throw LinkError("the link cannot guard its own process");
 }
 
 }  // namespace lictor::link
