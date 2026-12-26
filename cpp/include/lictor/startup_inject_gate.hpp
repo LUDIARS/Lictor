@@ -31,6 +31,8 @@ struct StartupInjectGateOptions {
     std::optional<int> long_hold_ms;  // <= 0 / unset: disabled
     std::string provider_name;
     std::function<void(const StartupLongHold&)> on_long_hold;
+    std::function<void()> on_open;           // the TUI takes input; called before the held injects go out
+    std::function<void()> on_dialog_stands;  // a startup dialog has waited for a person for long_hold_ms
     std::function<void(const StartupInjectDrop&)> on_drop;
     std::function<void(const std::string&)> log;
     std::function<std::int64_t()> now;

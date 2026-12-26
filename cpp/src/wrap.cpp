@@ -41,6 +41,7 @@
 #include "lictor/inject_origin.hpp"
 #include "lictor/inject_report.hpp"
 #include "lictor/jsutil.hpp"
+#include "lictor/launch_stages.hpp"
 #include "lictor/lictor_command.hpp"
 #include "lictor/live_state.hpp"
 #include "lictor/meta.hpp"
@@ -329,6 +330,10 @@ proc::Env strip_child_session_env(const proc::Env& env, const ProviderConfig& pr
 
 namespace {
 
+constexpr const char* kLaunchPromptSource = "launch-prompt";
+// Shorter than what is left of the exit deadline.
+constexpr int kStageFlushMs = 5'000;
+
 // Mutable session state shared by the callbacks (all touched under the js lock).
 struct WrapState {
     bool saw_session_turn = false;
@@ -355,11 +360,26 @@ struct WrapState {
     bool stdin_was_raw = false;
     std::optional<console::ListenerId> resize_id;
     bool session_resources_cleaned = false;
+    std::shared_ptr<LaunchStages> stages;  // only when a registry launched this session
+    bool stop_asked = false;
+    bool prompt_unreadable = false;
+    std::optional<std::string> archived = std::string();  // LaunchStages::closed
 };
 
 void erase_open_marker(WrapState& s, long long qid) {
     auto& v = s.open_marker_questions;
     v.erase(std::remove_if(v.begin(), v.end(), [qid](const auto& e) { return e.first == qid; }), v.end());
+}
+
+// Ends the session the way /v1/shutdown does. Before the terminal is up it only leaves a note.
+void end_session(const std::shared_ptr<SidecarContext>& ctx, const std::shared_ptr<WrapState>& s, const std::string& reason) {
+    s->stop_asked = true;
+    if (!ctx->shutdown) return;
+    rt::spawn([shutdown = ctx->shutdown, reason] {
+        ShutdownRequest request;
+        request.reason = reason;
+        (void)shutdown->run(request);
+    });
 }
 
 }  // namespace
@@ -423,6 +443,19 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
 
     const auto sidecar = start_sidecar(ctx);
 
+    if (concordia && concordia->enrollment && !concordia->client->cfg.registry_url.empty()) {
+        LaunchStagesOptions lo;
+        lo.send = [client = concordia->client, id = concordia->id](const Json& body) { client->report_launch_stage(id, body); };
+        lo.has_prompt = initial_prompt_source_path(process_env).has_value();
+        lo.until_result = lo.has_prompt && env_get(process_env, kLaunchUntilEnv) == "result";
+        lo.on_work_ended = [ctx, weak = std::weak_ptr<WrapState>(S)] {
+            if (const auto s = weak.lock()) end_session(ctx, s, "launch-finished");
+        };
+        lo.log = log_line;
+        S->stages = LaunchStages::create(std::move(lo));
+        S->stages->sidecar_open(sidecar->port);
+    }
+
     if (concordia) {
         const auto client = concordia->client;
         const std::string id = concordia->id;
@@ -468,13 +501,15 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
     }
 
     SubmitWatchdogOptions wd_opts;
-    wd_opts.write = [ctx](std::string_view d) {
+    wd_opts.write = [ctx, S](std::string_view d) {
+        if (S->stages) S->stages->prompt_retried();
         if (ctx->pty_writer) ctx->pty_writer(std::string(d));
     };
     wd_opts.timeout_ms = env_int(env_get(process_env, "LICTOR_SUBMIT_WATCHDOG_MS"), 2000);
     wd_opts.max_retries =
         env_int(env_get(process_env, "LICTOR_SUBMIT_WATCHDOG_MAX_RETRIES"), kDefaultSubmitWatchdogMaxRetries);
-    wd_opts.on_give_up = [report_inject_problem](const SubmitWatchdogGiveUp& info) {
+    wd_opts.on_give_up = [report_inject_problem, S](const SubmitWatchdogGiveUp& info) {
+        if (S->stages && info.source == kLaunchPromptSource) S->stages->prompt_refused();
         Json p = Json::object();
         p.set("source", json_opt_string(info.source));
         p.set("chars", info.chars ? Json(*info.chars) : Json());
@@ -506,6 +541,14 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
         p.set("startup_dialog", json_opt_string(info.dialog));
         report_inject_problem("lictor.inject.held_startup", p);
     };
+    gate_opts.on_open = [S] {
+        if (!S->stages) return;
+        S->stages->screen_ready();
+        if (S->prompt_unreadable) S->stages->prompt_refused();
+    };
+    gate_opts.on_dialog_stands = [S] {
+        if (S->stages) S->stages->waiting_for_human();
+    };
     gate_opts.on_drop = [report_inject_drop](const StartupInjectDrop& info) {
         report_inject_drop(InjectDrop{"startup_gate", info.reason, "session.inject", info.source,
                                       static_cast<double>(info.chars)});
@@ -527,6 +570,11 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
         Json p = Json::object();
         p.set("reason", Json(initial_prompt.reason));
         report_inject_problem("lictor.initial_prompt.fallback", p);
+        if (S->stages) {  // nobody else will type it in
+            const auto text = read_initial_prompt(process_env);
+            S->prompt_unreadable = !text;
+            if (text) startup_inject_gate->submit(*text, std::string(kLaunchPromptSource));
+        }
     }
     InitialPromptEchoFilterOptions echo_opts;
     if (initial_prompt.kind == InitialPromptPlanKind::Argument) echo_opts.delivered_text = initial_prompt.text;
@@ -609,6 +657,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                     }
                 });
             };
+            if (S->stages) rc.on_stop = [ctx, S] { end_session(ctx, S, "stopped-by-launcher"); };
             rc.on_inject = [initial_prompt_echo](const std::string& text, const std::optional<std::string>& source) {
                 const std::string safe = sanitize_key_seq(text);
                 if (safe.empty()) {
@@ -738,12 +787,21 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
         if (injector) injector->cleanup();
         if (S->agy_launch) S->agy_launch->dispose();
     };
-    const auto fail_start = [cleanup_shared, concordia] {
+    const std::string effective_binary = resolve_binary(provider);
+    const auto report_cli_gone = [S, effective_binary, process_env](std::optional<int> exit_code) {
+        if (!S->stages) return;
+        if (proc::which(effective_binary, &process_env)) S->stages->cli_exited(exit_code);
+        else S->stages->cli_missing();
+    };
+    const auto fail_start = [cleanup_shared, concordia, S, report_cli_gone] {
+        if (S->stages) {
+            report_cli_gone(std::nullopt);
+            S->stages->flush(kStageFlushMs);
+        }
         cleanup_shared();
         unregister_concordia_session(concordia);
     };
 
-    const std::string effective_binary = resolve_binary(provider);
     err("lictor: wrapping " + provider.display_name + " (" + effective_binary + ")" +
         (concordia ? ", Concordia session " + concordia->id : std::string()) + "\n");
 
@@ -759,6 +817,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                                      concordia ? std::optional<std::string>(concordia->id) : std::nullopt));
     }
     env.erase(kInitialPromptEnv);
+    env.erase(kLaunchUntilEnv);
     if (concordia) {
         if (meta.persona && meta.persona->is_object()) {
             const Json* nm = meta.persona->find("name");
@@ -995,6 +1054,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
         throw;
     }
     S->child = child;
+    if (S->stages) S->stages->cli_started(static_cast<int>(child->pid()));
 
     ctx->pty_writer = [child](const std::string& data) { child->write(data); };
     ctx->force_exit = [child] { terminate_pty(child, "SIGTERM"); };
@@ -1085,9 +1145,11 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
         }
         to.on_user_message = [submit_watchdog, S, ctx] {
             submit_watchdog->note_user_message();
+            if (S->stages) S->stages->prompt_arrived();
             if (S->delegation_injector) S->delegation_injector->note_user_message();
             if (ctx->collaboration) ctx->collaboration->set_ready();
         };
+        if (S->stages) to.on_line = [stages = S->stages](const std::string& line) { stages->transcript_line(line); };
         to.on_picker_question_registered = [S](double qid) {
             S->picker_question_ids.insert(static_cast<long long>(qid));
         };
@@ -1173,7 +1235,8 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
     {
         ShutdownDependencies sd;
         sd.on_start = [S] { S->shutdown_requested = true; };
-        sd.unregister = [ctx] {
+        sd.unregister = [ctx, S] {
+            if (S->stages) S->stages->flush(kStageFlushMs);  // before the registry sees the session leave
             if (ctx->concordia && ctx->session_id) ctx->concordia->unregister(*ctx->session_id);
         };
         sd.is_cli_alive = [S] { return !S->child_exited; };
@@ -1199,15 +1262,22 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
             if (provider_ptr->name != "agy" && S->transcript_tail)
                 ao.transcript_path = S->transcript_tail->get_transcript_path();
             ao.state_dir = active_repos_state_dir;
-            return archive_session_log(ao).path;
+            S->archived.reset();
+            S->archived = archive_session_log(ao).path;
+            return S->archived;
         };
-        sd.report_session_end_done = [ctx] {
+        sd.report_session_end_done = [ctx, S] {
+            if (S->stages) {
+                S->stages->closed(S->archived);
+                S->stages->flush(kStageFlushMs);
+            }
             if (ctx->concordia && ctx->session_id) ctx->concordia->report_session_end_done(*ctx->session_id);
         };
         sd.cleanup = cleanup_session_resources;
         sd.schedule_exit = [] { rt::set_timeout(50, [] { rt::exit_process(0); }); };
         sd.warn = log_line;
         ctx->shutdown = std::make_shared<SessionShutdown>(std::move(sd));
+        if (S->stop_asked) end_session(ctx, S, "stopped-by-launcher");
     }
 
     // pty → real terminal stdout.
@@ -1274,6 +1344,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
     });
 
     const auto cleanup = [S, cleanup_session_resources, concordia] {
+        if (S->stages) S->stages->flush(kStageFlushMs);  // before the registry sees the session leave
         if (S->transcript_tail) S->transcript_tail->stop();
         if (S->graceful_exit) S->graceful_exit->cancel();
         if (S->codex_transcript_sink) {
@@ -1299,9 +1370,10 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
         }
     };
 
-    child->on_exit = [S, cleanup](int exit_code, std::optional<int> signal) {
+    child->on_exit = [S, cleanup, report_cli_gone](int exit_code, std::optional<int> signal) {
         S->child_exited = true;
         if (S->shutdown_requested) return;
+        report_cli_gone(exit_code);
         ExitDeadlineOptions eo;
         eo.cleanup = cleanup;
         eo.warn = log_line;

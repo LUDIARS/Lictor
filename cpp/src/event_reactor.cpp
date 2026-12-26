@@ -53,6 +53,11 @@ void react_to_event(const Json& ev, ReactorContext& ctx) {
         return;
     }
 
+    if (type == Json("session.stop")) {
+        if (own(ev.find("target_session_id"), ctx) && ctx.on_stop) ctx.on_stop();
+        return;
+    }
+
     if (type == Json("question.answered")) {
         const Json* target = ev.find("target_session_id");
         if (!target || !target->is_string()) return;

@@ -202,6 +202,8 @@ StartupInjectGate create_startup_inject_gate(StartupInjectGateOptions opts) {
         bool long_hold_reported = false;
         std::string output_tail;
         std::optional<std::string> startup_dialog;
+        std::optional<std::int64_t> dialog_since;
+        bool dialog_reported = false;
         std::optional<rt::TimerId> poll_timer;
         std::optional<rt::TimerId> settle_timer;
 
@@ -224,6 +226,7 @@ StartupInjectGate create_startup_inject_gate(StartupInjectGateOptions opts) {
                 rt::clear_timer(*poll_timer);
                 poll_timer.reset();
             }
+            if (opts.on_open) opts.on_open();
             std::deque<Item> items;
             items.swap(held);
             if (!items.empty()) {
@@ -265,6 +268,12 @@ StartupInjectGate create_startup_inject_gate(StartupInjectGateOptions opts) {
             } catch (...) {
                 /* 通知は best-effort。 */
             }
+        }
+        if (!s->startup_dialog) s->dialog_since.reset();
+        else if (!s->dialog_since) s->dialog_since = s->opts.now();
+        if (s->dialog_since && !s->dialog_reported && s->long_hold_ms > 0 && s->opts.now() - *s->dialog_since >= s->long_hold_ms) {
+            s->dialog_reported = true;
+            if (s->opts.on_dialog_stands) s->opts.on_dialog_stands();
         }
         if (s->startup_dialog || !s->saw_output) return;
         bool booted = false;

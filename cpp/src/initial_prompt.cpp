@@ -105,6 +105,13 @@ std::optional<std::string> initial_prompt_source_path(const proc::Env& env) {
     return path;
 }
 
+std::optional<std::string> read_initial_prompt(const proc::Env& env) {
+    const auto path = initial_prompt_source_path(env);
+    if (!path) return std::nullopt;
+    auto source = read_source(*path);
+    return source.ok ? std::optional(std::move(source.text)) : std::nullopt;
+}
+
 InitialPromptPlan plan_initial_prompt(const PlanInitialPromptInput& input) {
     InitialPromptPlan plan;
     const auto source_path = initial_prompt_source_path(input.env);

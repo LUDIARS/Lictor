@@ -128,6 +128,7 @@ target_sources(lictor_core PRIVATE
     src/js_date.cpp
     src/js_json.cpp
     src/jsutil.cpp
+    src/launch_stages.cpp
     src/lictor_command.cpp
     src/live_state.cpp
     src/local_agent/compaction.cpp
@@ -198,6 +199,7 @@ target_sources(lictor_core PRIVATE
     src/transcript_path_report.cpp
     src/transcript_sink.cpp
     src/transcript_tail.cpp
+    src/turn_result.cpp
     src/user_activity.cpp
     src/version.cpp
     src/vestigium.cpp
@@ -270,7 +272,8 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp tests/test_service_operation.cpp tests/test_session_registry.cpp)
+    add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp tests/test_service_operation.cpp tests/test_session_registry.cpp
+        tests/test_launch_stages.cpp)
     target_link_libraries(lictor_tests PRIVATE lictor_core ludiars_cxx_usage ludiars_cxx_warnings)
     ludiars_cxx_mark_warnings_compliant(lictor_tests)
     add_test(NAME lictor_tests

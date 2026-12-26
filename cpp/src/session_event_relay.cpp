@@ -14,6 +14,7 @@ namespace {
 // Delivery events handled only when addressed to this session, and the field naming the target.
 const char* delivery_target_field(const std::string& type) {
     if (type == "session.inject") return "target_session_id";
+    if (type == "session.stop") return "target_session_id";
     if (type == "question.answered") return "target_session_id";
     if (type == "taskflow.completion_detected") return "session_id";
     return nullptr;
