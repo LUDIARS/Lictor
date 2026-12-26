@@ -73,6 +73,9 @@ CheckOutcome PermissionRuntime::observe_check(const CheckPayload& payload) {
     if (payload.permission_mode && payload.permission_mode->is_string()) {
         observation.permission_mode = payload.permission_mode->as_string();
     }
+    if (payload.tool_use_id && payload.tool_use_id->is_string() && !payload.tool_use_id->as_string().empty()) {
+        observation.tool_use_id = payload.tool_use_id->as_string();
+    }
     observation.at = now_();
 
     pending->record(observation, observation.at);
@@ -87,6 +90,9 @@ NotificationOutcome PermissionRuntime::handle_notification(const Json& message) 
     const NotificationClassification classified = classify_notification(message);
     const std::string text = message.is_string() ? message.as_string() : "";
 
+    if (classified.kind == "idle") {
+        if (const auto held = hold()) held->note_idle();
+    }
     if (classified.kind != "permission") {
         if (classified.kind == "unknown" && !text.empty()) {
             // 文言変更を沈黙で握りつぶさない。
@@ -100,6 +106,9 @@ NotificationOutcome PermissionRuntime::handle_notification(const Json& message) 
     const PermissionObservation observation =
         matched ? *matched
                 : PermissionObservation{str::uuid(), classified.tool_name.value_or("unknown"), Json(), std::nullopt, now_()};
+
+    // カードを出せなくても、 画面は開いている。
+    if (const auto held = hold()) held->asked(observation.request_id, observation.tool_use_id);
 
     const PermissionRequestFn concordia = host_.concordia ? host_.concordia() : PermissionRequestFn{};
     const std::optional<std::string> session_id = host_.session_id();
@@ -167,6 +176,7 @@ AnswerOutcome PermissionRuntime::answer(const std::string& request_id, const Jso
     notifications->erase(request_id);
     // Fixed key sequence only (never the remote input itself).
     writer(build_permission_answer_sequence(*answer));
+    if (const auto held = hold()) held->answered_request(request_id);
     record(observation, "answered-remote", std::nullopt, *answer);
     write_permission_log({"answered", request_id, observation.tool_name, 0, std::nullopt});
     return {true, std::nullopt};

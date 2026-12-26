@@ -297,7 +297,7 @@ cloud-work-run
 | 副作用 | 手元の控え (2 分で消える) と許可の記録 |
 | `waitMs` | 1000。フックの待ちは 3 秒 |
 
-要求は `tool_name` (必須)、`tool_input`、`permission_mode`。応答は、どの場合も `{"deferred":true,"reason":"…"}` とし、許可も拒否も返さない。
+要求は `tool_name` (必須)、`tool_input`、`permission_mode`、`tool_use_id`。応答は、どの場合も `{"deferred":true,"reason":"…"}` とし、許可も拒否も返さない。
 ここで判断すると、設定が許すものまでカードになるためである。
 
 | 入力・状況 | 期待結果 |

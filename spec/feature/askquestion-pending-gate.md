@@ -51,7 +51,8 @@ picker が**開く前**に発火する Claude Code の PreToolUse hook（matcher
    `tool_use` id を持つ `tool_result` が次行に現れる（実データで確認）。それを
    `detectAnsweredQuestionIds` が検知して gate を閉じ、保留 inject を FIFO で flush。
 4. **force-clear** — wrapper 終了 / transcript-tail stop 時は保留を flush せず破棄
-   （死にゆく pty / 追跡不能な picker への誤注入を避ける）。
+   （死にゆく pty / 追跡不能な picker への誤注入を避ける）。捨てた文は 1 件ずつ
+   `lictor.inject.dropped` で知らせる（[通知](session-event-hold.md#通知)）。
 
 ## hold policy — picker は全保留 / ask マーカーは自動 inject だけ (2026-08-11)
 
@@ -61,6 +62,8 @@ gate は質問ごとに「どの inject を止めるか」を持つ。
 | --- | --- | --- | --- |
 | 組み込み picker (`AskUserQuestion` / `ExitPlanMode`) | `"all"` | 人間・自動を問わず全部 | `tool_result` 観測 |
 | ask マーカー | `"automatic"` | 自動 inject のみ (本文を持つもの) | 明示回答 (`question.answered`) / 文頭コード付きテキスト返信 |
+
+同じ gate は許可の画面にも使う（policy `"permission"`。[許可を待つ間の保留](permission-hold.md)）。
 
 - picker は**どんな入力でも**候補を誤確定させるので従来どおり全保留。
 - ask マーカーはテキスト出力なので誤確定の危険は無い。止めたいのは「人が居ないまま進めと言う」

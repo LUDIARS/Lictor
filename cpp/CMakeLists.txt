@@ -153,6 +153,7 @@ target_sources(lictor_core PRIVATE
     src/permission_audit.cpp
     src/permission_audit_report.cpp
     src/permission_evasion.cpp
+    src/permission_hold.cpp
     src/permission_hook.cpp
     src/permission_log.cpp
     src/permission_notify.cpp

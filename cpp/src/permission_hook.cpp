@@ -14,6 +14,7 @@ std::optional<HookPost> plan_permission_hook(std::string_view stdin_bytes, std::
     copy_if_present(body, *input, "tool_name");
     copy_if_present(body, *input, "tool_input");
     copy_if_present(body, *input, "permission_mode");
+    copy_if_present(body, *input, "tool_use_id");
     copy_if_present(body, *input, "guard_result");
     return HookPost{"/v1/internal/permission-check", std::move(body), 3000, *p};
 }

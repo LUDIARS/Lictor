@@ -41,6 +41,8 @@ export interface SubmitWatchdog {
 export interface SubmitWatchdogOptions {
   /** Enter sink, normally ctx.ptyWriter. */
   write: (data: string) => void;
+  /** 真の間は Enter を押さずに待つ (許可の画面では Enter が答えになる)。 回数にも数えない。 */
+  paused?: () => boolean;
   /** Retry interval. Disabled when <= 0. */
   timeoutMs: number;
   /**
@@ -99,6 +101,10 @@ export function createSubmitWatchdog(opts: SubmitWatchdogOptions): SubmitWatchdo
     timer = setTimeout(() => {
       timer = null;
       if (!armed) return;
+      if (opts.paused?.()) {
+        schedule();
+        return;
+      }
       if (retries >= maxRetries) {
         giveUp();
         return;

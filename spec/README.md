@@ -34,6 +34,7 @@ spec/
 | [session-dir-location.md](feature/session-dir-location.md) | セッション用フォルダの置き場所と、trust 確認を出さない渡し方 |
 | [transcript-relay.md](feature/transcript-relay.md) | ラップ中 CLI の transcript 読み取り・転送 |
 | [permission-proxy.md](feature/permission-proxy.md) | PreToolUse 許可判断の Concordia 中継 |
+| [permission-hold.md](feature/permission-hold.md) | 許可を待つ間に届いた文を止め、済んでから順に流す |
 | [delegation-inject.md](feature/delegation-inject.md) | 委託 prompt の自動貼付・送信 |
 | [initial-prompt-launch-arg.md](feature/initial-prompt-launch-arg.md) | 最初の依頼文を打鍵せず起動引数で渡す |
 | [bridge-session-attach.md](feature/bridge-session-attach.md) | Remote Control (bridge) セッションへの headless Lictor 後付けと、ファイル (郵便受け) による Cc 通知の受け渡し |

@@ -37,6 +37,7 @@ import { SessionCollaboration } from "./session-collaboration.js";
 import { createCollaborationTransport } from "./collaboration-transport.js";
 import { terminateProcessTree } from "./process-tree.js";
 import { reportTaskInquiry } from "./task-inquiry.js";
+import { PermissionHold } from "./permission-hold.js";
 import { PendingQuestionGate, markerGateId } from "./pending-question-gate.js";
 import { bypassesMarkerHold } from "./inject-origin.js";
 import {
@@ -375,6 +376,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
   // 発火先は ctx.ptyWriter (pty spawn 後に差さる) を実行時評価する。
   const submitWatchdog = createSubmitWatchdog({
     write: (d) => ctx.ptyWriter?.(d),
+    paused: () => pendingQuestionGate.permissionOpen(),
     timeoutMs: envInt(process.env.LICTOR_SUBMIT_WATCHDOG_MS, 2000),
     maxRetries: envInt(
       process.env.LICTOR_SUBMIT_WATCHDOG_MAX_RETRIES,
@@ -452,7 +454,17 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
       }
     },
     (msg) => process.stderr.write(`lictor: ${msg}\n`),
+    (drop) => reportInjectDrop({ stage: "question_gate", reason: drop.reason,
+      eventType: "session.inject", source: drop.source, chars: drop.chars }),
   );
+  // 許可の画面が開いている間も、 同じ gate で文を止める (permission-hold.ts)。
+  const permissionHold = new PermissionHold(pendingQuestionGate);
+  ctx.permissionHold = permissionHold;
+
+  /** 質問への答えを本文で返すとき、 許可の画面が開いていれば止める。 止めたら true。 */
+  const heldForPermission = (safe: string, source: string): boolean =>
+    pendingQuestionGate.permissionOpen()
+    && pendingQuestionGate.shouldDefer(safe, { bypassesMarkerHold: true, source });
 
   // サニタイズ済みの Concordia inject を pty へ流す。 起動直後の保留
   // (startupInjectGate) を抜けた後に呼ばれるので、 ここで ptyWriter が無いのは
@@ -477,13 +489,19 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     // モデルが自分の質問に自分で答えて進んでしまう。 人間の発言とセッション
     // 終了指示 (auto:session-end) は会話 / 終了を止めないためそのまま通す
     // (回答自体は onAnswerQuestion 経由)。
-    if (pendingQuestionGate.shouldDefer(safe, { bypassesMarkerHold: bypassesMarkerHold(source) })) {
+    if (pendingQuestionGate.shouldDefer(safe, { bypassesMarkerHold: bypassesMarkerHold(source), source })) {
       process.stderr.write(
-        `lictor: held inject from Concordia while question pending (source=${logSafeSource(source)})\n`,
+        `lictor: held inject from Concordia while question or permission pending (source=${logSafeSource(source)})\n`,
       );
       return;
     }
     provider.submitInject(ctx.ptyWriter, safe);
+    // 許可の画面が開いている間にここへ来るのは Enter だけの inject = 許可への答え。
+    // user フレームは出ないので、 押し直しは仕掛けない。
+    if (permissionHold.isOpen()) {
+      permissionHold.answered();
+      return;
+    }
     submitWatchdog.arm({ source: logSafeSource(source), chars: safe.length });
     sawSessionTurn = true;
     // Telemetry breadcrumb — surface that the inject landed so the
@@ -593,6 +611,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
             pendingQuestionGate.resolveQuestion(markerGateId(questionId));
             const safe = sanitizeKeySeq(text);
             if (!safe) return;
+            if (heldForPermission(safe, "ask-marker-answer")) return;
             provider.submitInject(ctx.ptyWriter, safe);
             submitWatchdog.arm({ source: "ask-marker-answer", chars: safe.length });
             process.stderr.write(
@@ -625,6 +644,7 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
           //    打つだけで no-op になるため使わない。
           const safe = sanitizeKeySeq(text);
           if (!safe) return;
+          if (heldForPermission(safe, "concordia-question-answer")) return;
           provider.submitInject(ctx.ptyWriter, safe);
           submitWatchdog.arm({ source: "concordia-question-answer", chars: safe.length });
           process.stderr.write(
@@ -1088,7 +1108,10 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
         }
       },
       onQuestionOpen: (qid) => pendingQuestionGate.openQuestion(qid),
-      onQuestionResolved: (qid) => pendingQuestionGate.resolveQuestion(qid),
+      onQuestionResolved: (qid) => {
+        pendingQuestionGate.resolveQuestion(qid);
+        permissionHold.noteToolResult(qid);
+      },
       askMarkerEnabled: askMarkerActive,
       // deny してある起動では picker は開かない。 キー注入も gate も相手がいないので
       // 「Concordia 起源の質問」 と同じテキスト回答経路に載せる。
@@ -1295,8 +1318,10 @@ export async function runWrapped(args: string[], provider: ProviderConfig = PROV
     signalUserActivity();
     // ローカル端末で Enter (CR) を押した = ターンを submit した、 とみなす。
     if (chunk.includes(0x0d)) sawSessionTurn = true;
+    const keys = chunk.toString("utf8");
+    permissionHold.noteLocalKeys(keys);
     try {
-      child.write(chunk.toString("utf8"));
+      child.write(keys);
     } catch {
       // child may have exited; ignore.
     }

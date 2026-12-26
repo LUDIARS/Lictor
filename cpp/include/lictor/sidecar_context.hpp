@@ -51,6 +51,7 @@ struct SidecarContext {
     ConflictState conflict_state;
     TaskState task_state;
     std::shared_ptr<PermissionNotifications> notification_permissions;
+    std::shared_ptr<PermissionHold> permission_hold;  // unset when no pty is wrapped
     std::shared_ptr<PermissionPendingBuffer> permission_pending;
     std::shared_ptr<PermissionAuditWriter> permission_audit;
     bool ask_user_question_disabled = false;

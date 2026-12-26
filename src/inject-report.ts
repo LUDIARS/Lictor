@@ -12,8 +12,8 @@ import type { ConcordiaEventPayload } from "./concordia-types.js";
 
 export const INJECT_DROPPED_KIND = "lictor.inject.dropped";
 
-/** 捨てた場所。 attach 前の保持 / reactor への受け渡し / 起動直後の保留 / pty への書き込み。 */
-export type InjectDropStage = "pre_attach" | "dispatch" | "startup_gate" | "delivery";
+/** 捨てた場所。 attach 前の保持 / reactor への受け渡し / 起動直後の保留 / 質問・許可を待つ間の保留 / pty への書き込み。 */
+export type InjectDropStage = "pre_attach" | "dispatch" | "startup_gate" | "question_gate" | "delivery";
 
 export type InjectDropReason =
   | "hold_queue_full"

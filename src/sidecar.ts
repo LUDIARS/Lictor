@@ -24,6 +24,7 @@ import { parseShutdownRequest, type SessionShutdown } from "./session-shutdown.j
 import { applyRuntimeModelEffort } from "./runtime-model-effort.js";
 import { parseWorktreeRequest, structorArgs } from "./structor/worktree-request.js";
 import { httpStatusFor, runStructor } from "./structor/structor-runner.js";
+import type { PermissionHold } from "./permission-hold.js";
 import { writePermissionLog } from "./permission-log.js";
 import type { PermissionPendingBuffer, PermissionObservation } from "./permission-pending.js";
 import type { PermissionAuditWriter } from "./permission-audit.js";
@@ -70,6 +71,8 @@ export interface SidecarContext {
   notificationPermissions?: Map<string, PermissionObservation>;
   /** 直近の PreToolUse 観測 (Notification と突き合わせる材料)。 未指定なら既定を作る。 */
   permissionPending?: PermissionPendingBuffer;
+  /** 許可の画面が開いている間、 届いた文を止める所。 pty を包んでいないなら無い。 */
+  permissionHold?: PermissionHold | null;
   /** 許可監査の書き出し先。 未指定なら state dir 配下へ日付ごとに追記する。 */
   permissionAudit?: PermissionAuditWriter;
   /**
@@ -327,6 +330,7 @@ async function handle(
     }
     const body = await readJson(req);
     if (!body.ok) return writeJson(res, 400, { error: body.error });
+    if (ctx.permissionHold?.isOpen()) return writeJson(res, 409, { error: PERMISSION_PENDING });
     const payload = body.value as { cmd?: unknown; args?: unknown };
     if (typeof payload.cmd !== "string") {
       return writeJson(res, 400, { error: "body.cmd (string) is required" });
@@ -354,6 +358,7 @@ async function handle(
   if (method === "POST" && url === "/v1/runtime/model-effort") {
     const body = await readJson(req);
     if (!body.ok) return writeJson(res, 400, { error: body.error });
+    if (ctx.permissionHold?.isOpen()) return writeJson(res, 409, { error: PERMISSION_PENDING });
     const payload = body.value as { model?: unknown; effort?: unknown };
     if (typeof payload.model !== "string" || typeof payload.effort !== "string") {
       return writeJson(res, 400, { error: "body.model and body.effort (string) are required" });
@@ -387,6 +392,7 @@ async function handle(
     if (!sanitized) {
       return writeJson(res, 400, { error: "text is empty after sanitization" });
     }
+    if (ctx.permissionHold?.isOpen()) return writeJson(res, 409, { error: PERMISSION_PENDING });
     // \r is what TUIs (incl. claude in raw mode) treat as Enter. We send the
     // full slash command as one write so claude's input parser sees an atomic
     // submission; partial writes would race with user keystrokes.
@@ -797,6 +803,7 @@ async function handle(
       tool_name?: unknown;
       tool_input?: unknown;
       permission_mode?: unknown;
+      tool_use_id?: unknown;
       guard_result?: unknown;
     };
     if (typeof payload.tool_name !== "string") {
@@ -1103,6 +1110,9 @@ export function buildAnswerSequence(choice: number, escapeFirst = false): string
   return seq;
 }
 
+/** 許可の画面が開いている。 コマンドの Enter が答えになるので打たない。 済んでから送り直してよい。 */
+const PERMISSION_PENDING = "permission_pending";
+
 function writeJson(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
@@ -1126,6 +1136,9 @@ function createPermissionRuntime(ctx: SidecarContext): PermissionRuntime {
       },
       get ptyWriter() {
         return ctx.ptyWriter;
+      },
+      get hold() {
+        return ctx.permissionHold ?? null;
       },
     },
     {

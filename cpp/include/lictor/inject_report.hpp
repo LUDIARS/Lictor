@@ -12,7 +12,7 @@ namespace lictor {
 
 inline constexpr const char* kInjectDroppedKind = "lictor.inject.dropped";
 
-// stage: "pre_attach" | "dispatch" | "startup_gate" | "delivery"
+// stage: "pre_attach" | "dispatch" | "startup_gate" | "question_gate" | "delivery"
 // reason: "hold_queue_full" | "hold_expired" | "session_ending" | "pty_not_attached" | "delivery_failed"
 struct InjectDrop {
     std::string stage;
