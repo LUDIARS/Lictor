@@ -13,6 +13,7 @@
 
 #include <celeritas/node.hpp>
 #include <portus/cbor.hpp>
+#include <portus/tls_mutual.hpp>
 
 #include "lictor/concordia.hpp"
 #include "lictor/jsutil.hpp"
@@ -23,7 +24,7 @@ namespace lictor::registry {
 namespace {
 constexpr const char* kOwnService = "lictor";
 // Provisional until the numbers are assigned; both sides change together.
-constexpr std::uint16_t kContract = 0x7e00;
+constexpr std::uint16_t kContract = 0x0900;
 constexpr std::uint16_t kContractVersion = 1;
 constexpr std::uint16_t kStart = kContract + 0x01;
 constexpr std::uint16_t kEnd = kContract + 0x02;
@@ -46,9 +47,9 @@ constexpr std::chrono::milliseconds kDefaultWait{10'000};
 constexpr std::uintmax_t kMaxFileBytes = std::uintmax_t{64} * 1024;
 
 constexpr const char* kLocalNameEnv = "LICTOR_REGISTRY_LOCAL_NAME";
-constexpr const char* kCertificateEnv = "LICTOR_REGISTRY_CERT_FILE";
 constexpr const char* kPrivateKeyEnv = "LICTOR_REGISTRY_KEY_FILE";
 constexpr const char* kPeerKeyEnv = "LICTOR_REGISTRY_PEER_KEY";
+constexpr std::size_t kMaxPeerKeys = 2;
 constexpr const char* kServiceAuthEnv = "LICTOR_REGISTRY_AUTH_FILE";
 
 std::string value_of(const proc::Env& env, const char* key) {
@@ -56,9 +57,8 @@ std::string value_of(const proc::Env& env, const char* key) {
     return it == env.end() ? std::string() : str::trim(it->second);
 }
 
-// The text of the file an environment variable names. An error names the variable, never the content.
-std::string file_of(const proc::Env& env, const char* key) {
-    const std::string path = value_of(env, key);
+// The text of the file that the environment variable `key` named. An error names the variable, never the content.
+std::string read_file(const std::string& path, const char* key) {
     if (path.empty()) throw RegistryConfigError(std::string(key) + " is not set");
     const std::filesystem::path file(std::u8string(path.begin(), path.end()));
     std::error_code ec;
@@ -136,13 +136,16 @@ std::optional<RegistryOptions> load_registry_options(const proc::Env& env) {
     out.service = value_of(env, kRegistryServiceEnv);
     if (out.service.empty()) return std::nullopt;
     out.local_name = value_of(env, kLocalNameEnv);
-    out.certificate_pem = file_of(env, kCertificateEnv);
-    out.private_key_pem = file_of(env, kPrivateKeyEnv);
-    out.peer_key = value_of(env, kPeerKeyEnv);
+    out.private_key_pem = read_file(value_of(env, kPrivateKeyEnv), kPrivateKeyEnv);
     const auto hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
-    if (out.peer_key.size() != 64 || !std::ranges::all_of(out.peer_key, hex))
-        throw RegistryConfigError(std::string(kPeerKeyEnv) + " is not a SHA-256 in lowercase hex");
-    out.service_auth = str::trim(file_of(env, kServiceAuthEnv));
+    for (const auto& part : str::split(value_of(env, kPeerKeyEnv), ",")) {
+        const std::string key = str::trim(part);
+        if (key.size() != 64 || !std::ranges::all_of(key, hex) || out.peer_keys.size() == kMaxPeerKeys)
+            throw RegistryConfigError(std::string(kPeerKeyEnv) + " is not one or two SHA-256 in lowercase hex");
+        out.peer_keys.push_back(key);
+    }
+    out.service_auth_file = value_of(env, kServiceAuthEnv);
+    (void)read_file(out.service_auth_file, kServiceAuthEnv);
     return out;
 }
 
@@ -187,7 +190,7 @@ int status_for(std::uint16_t error) {
 }
 
 struct RegistryLink::State {
-    std::string service_auth;
+    std::string service_auth_file;
     std::unique_ptr<celeritas::Node> node;
     std::optional<celeritas::Peer> peer;
 };
@@ -195,14 +198,20 @@ struct RegistryLink::State {
 RegistryLink::RegistryLink(RegistryOptions options) : state_(std::make_unique<State>()) {
     celeritas::NodeOptions node;
     node.service = kOwnService;
-    node.identity = {std::move(options.certificate_pem), std::move(options.private_key_pem)};
-    node.peer_check = [key = options.peer_key, service = options.service](const celeritas::PeerKey& peer) {
-        return peer.sha256 == key ? std::optional(service) : std::nullopt;
+    try {
+        // The registry knows this side by its key alone, so the certificate is made anew each time.
+        node.identity.certificate_pem = portus::tls_self_signed(options.private_key_pem);
+    } catch (const std::invalid_argument&) {
+        throw RegistryConfigError(std::string(kPrivateKeyEnv) + " is not an Ed25519 private key");
+    }
+    node.identity.private_key_pem = std::move(options.private_key_pem);
+    node.peer_check = [keys = options.peer_keys, service = options.service](const celeritas::PeerKey& peer) {
+        return std::ranges::find(keys, peer.sha256) != keys.end() ? std::optional(service) : std::nullopt;
     };
     node.local = false;  // it only calls; several Lictors run on one PC
     auto started = celeritas::Node::start(std::move(node));
     if (!started.node) throw RegistryConfigError("the session registry link cannot start: " + std::string(celeritas::to_string(started.error)));
-    state_->service_auth = std::move(options.service_auth);
+    state_->service_auth_file = std::move(options.service_auth_file);
     state_->node = std::move(started.node);
     state_->peer = state_->node->peer({.service = options.service, .local_name = options.local_name});
 }
@@ -214,6 +223,12 @@ http::Response RegistryLink::request(const std::string& path, const http::Reques
     if (!call) return refusal(404, "not_served", "the session registry has no such endpoint");
     auto params = portus::cbor_encode(call->params);
     if (!params.bytes) return refusal(400, "invalid", "the request cannot be carried");
+    std::string service_auth;
+    try {
+        service_auth = str::trim(read_file(state_->service_auth_file, kServiceAuthEnv));
+    } catch (const RegistryConfigError& e) {
+        throw http::NetworkError(e.what(), false);
+    }
     const auto wait = req.timeout_ms > 0 ? std::chrono::milliseconds(req.timeout_ms) : kDefaultWait;
     // An answer of another shape breaks the contract: it counts as none.
     const auto accept = [&](const Json& body) {
@@ -222,7 +237,7 @@ http::Response RegistryLink::request(const std::string& path, const http::Reques
     };
     const auto answer = state_->peer->call({.operation = call->operation,
                                             .contract_version = kContractVersion,
-                                            .service_auth = state_->service_auth,
+                                            .service_auth = std::move(service_auth),
                                             .subject_auth = {},
                                             .params = std::move(*params.bytes)},
                                            wait, accept);

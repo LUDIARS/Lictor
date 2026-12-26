@@ -17,10 +17,10 @@
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
-#include <openssl/x509.h>
 
 #include <celeritas/node.hpp>
 #include <portus/cbor.hpp>
+#include <portus/tls_mutual.hpp>
 
 #include "check.hpp"
 #include "lictor/concordia.hpp"
@@ -32,7 +32,7 @@ namespace reg = lictor::registry;
 
 namespace {
 
-constexpr std::uint16_t kContract = 0x7e00;
+constexpr std::uint16_t kContract = 0x0900;
 constexpr const char* kPass = "test-only";
 
 struct Keys {
@@ -46,27 +46,15 @@ std::string text_of(BIO* bio) {
     return {data, static_cast<std::size_t>(size > 0 ? size : 0)};
 }
 
-// Self-signed, valid for an hour, never saved outside this test's own folder.
+// Never saved outside this test's own folder.
 Keys make_keys() {
-    EVP_PKEY* key = EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256");
-    X509* cert = X509_new();
-    X509_set_version(cert, 2);
-    ASN1_INTEGER_set(X509_get_serialNumber(cert), 1);
-    X509_gmtime_adj(X509_getm_notBefore(cert), -60);
-    X509_gmtime_adj(X509_getm_notAfter(cert), 3600);
-    X509_set_pubkey(cert, key);
-    constexpr unsigned char kName[] = "localhost";
-    X509_NAME_add_entry_by_txt(X509_get_subject_name(cert), "CN", MBSTRING_ASC, kName, -1, -1, 0);
-    X509_set_issuer_name(cert, X509_get_subject_name(cert));
-    X509_sign(cert, key, EVP_sha256());
-    BIO* cert_out = BIO_new(BIO_s_mem());
+    EVP_PKEY* key = EVP_PKEY_Q_keygen(nullptr, nullptr, "ED25519");
     BIO* key_out = BIO_new(BIO_s_mem());
-    PEM_write_bio_X509(cert_out, cert);
     PEM_write_bio_PrivateKey(key_out, key, nullptr, nullptr, 0, nullptr, nullptr);
-    Keys out{text_of(cert_out), text_of(key_out)};
-    BIO_free(cert_out);
+    Keys out;
+    out.private_key = text_of(key_out);
+    out.certificate = portus::tls_self_signed(out.private_key);
     BIO_free(key_out);
-    X509_free(cert);
     EVP_PKEY_free(key);
     return out;
 }
@@ -183,13 +171,21 @@ std::string config_error(const lictor::proc::Env& env) {
 void settings(const Folder& folder, lictor::proc::Env env) {
     check(!reg::load_registry_options({}), "off without a service");
     check(reg::load_registry_options(env).has_value(), "complete settings");
+    const std::string key(64, 'a');
+    env["LICTOR_REGISTRY_PEER_KEY"] = key + ", " + std::string(64, 'b');
+    check(reg::load_registry_options(env)->peer_keys.size() == 2, "two keys while the registry changes its own");
+    for (const auto& wrong : {std::string("guess"), key + "," + key + "," + key, key + ","}) {
+        env["LICTOR_REGISTRY_PEER_KEY"] = wrong;
+        check(config_error(env) == "LICTOR_REGISTRY_PEER_KEY is not one or two SHA-256 in lowercase hex", "a wrong key");
+    }
+    env["LICTOR_REGISTRY_PEER_KEY"] = key;
     env["LICTOR_REGISTRY_KEY_FILE"] = folder.write("empty", "");
     check(config_error(env) == "LICTOR_REGISTRY_KEY_FILE names no usable file", "an unusable file is named by its setting");
     env.erase("LICTOR_REGISTRY_KEY_FILE");
     check(config_error(env) == "LICTOR_REGISTRY_KEY_FILE is not set", "half a setting is an error, not a fall back");
 }
 
-void over_the_link(const lictor::proc::Env& env, Registry& registry) {
+void over_the_link(const Folder& folder, const lictor::proc::Env& env, Registry& registry) {
     reg::mount_registry(env);
     lictor::ConcordiaConfig cfg = lictor::load_concordia_config(env);
     auto client = std::make_shared<lictor::ConcordiaClient>(cfg);
@@ -217,6 +213,11 @@ void over_the_link(const lictor::proc::Env& env, Registry& registry) {
     check(failure("GET", "/v1/sessions/lictor-a/discord-channels") == std::pair{404, std::optional(Kind::rejected)}, "what it does not serve");
     check(failure("POST", "/v1/stat/lictor-a").second == Kind::outcome_unknown, "a broken answer leaves the outcome open");
 
+    folder.write("auth", "expired");
+    check(failure("POST", "/v1/sessions/lictor-a/event") == std::pair{401, std::optional(Kind::rejected)}, "a credential that has run out");
+    folder.write("auth", kPass);
+    check(failure("POST", "/v1/sessions/lictor-a/event").first == 0, "the renewed one is used at once");
+
     lictor::SessionChannel channel = lictor::open_session_channel(*client, "lictor-a", std::nullopt, {});
     std::vector<std::string> got;
     channel.attach({[&](const lictor::Json& m) { got.push_back(m.at("type").as_string()); }, [] {}});
@@ -241,14 +242,13 @@ int main() {
         const Folder folder;
         const lictor::proc::Env env{{"LICTOR_REGISTRY_SERVICE", "registry"},
                                     {"LICTOR_REGISTRY_LOCAL_NAME", name},
-                                    {"LICTOR_REGISTRY_CERT_FILE", folder.write("cert.pem", own_keys.certificate)},
                                     {"LICTOR_REGISTRY_KEY_FILE", folder.write("key.pem", own_keys.private_key)},
                                     {"LICTOR_REGISTRY_PEER_KEY", celeritas::public_key_sha256(registry_keys.certificate).value_or("")},
                                     {"LICTOR_REGISTRY_AUTH_FILE", folder.write("auth", std::string(kPass) + "\n")}};
         operations();
         settings(folder, env);
         Registry registry(registry_keys, own_keys, name);
-        over_the_link(env, registry);
+        over_the_link(folder, env, registry);
     }
     std::printf("%d checks, %d failures\n", lictor::tests::g_checks.load(), lictor::tests::g_failures.load());
     lictor::rt::exit_process(lictor::tests::g_failures == 0 ? 0 : 1);
