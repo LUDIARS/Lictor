@@ -124,4 +124,4 @@ AIFormat の `protocol/stateful-process-chain.md` (以下「チェーンの仕�
 ## Lictor が呼ぶ側の契約
 
 [Concordia クライアント契約](concordia-client.md) に、Lictor が頼る Concordia の口をまとめる。
-セッションの登録と配送だけを別のサービスへ送る設定は、[セッションの登録先](session-registry-client.md) にある (既定では使わない)。
+セッションの登録と配送だけを別のサービスへ送る設定は、[セッションの登録先](session-registry-client.md) と、そこへ取り次ぐ[常駐](registry-link.md) にある (既定では使わない)。

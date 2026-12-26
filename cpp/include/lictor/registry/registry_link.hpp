@@ -1,9 +1,8 @@
 // Domain: session-coordination
 #pragma once
-// The service link (Celeritas) to a session registry on this PC. It carries the requests that
-// Concordia takes over HTTP at /v1/sessions* and /v1/stat/*, in the same JSON
-// (spec/interface/session-registry-client.md). Off unless LICTOR_REGISTRY_SERVICE is set.
-#include <chrono>
+// The service link (Celeritas) to a session registry. It carries the requests that Concordia takes
+// over HTTP at /v1/sessions* and /v1/stat/*, in the same JSON (spec/interface/session-registry-client.md).
+// Only the link process has it: it holds Lictor's key and credential, a Lictor never does.
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -13,28 +12,30 @@
 #include <vector>
 
 #include "lictor/http.hpp"
-#include "lictor/process.hpp"
 
 namespace lictor::registry {
 
+struct Authority {
+    std::string service;
+    std::string url;
+    std::vector<std::string> keys;  // SHA-256 of its public key. Two while it changes its key.
+};
+
 struct RegistryOptions {
-    std::string service;     // the registry's service code
-    std::string local_name;  // its name on this PC; empty: the service code
-    std::string private_key_pem;  // Ed25519; memory only: never log or return it
-    // SHA-256 of the registry's public key, lowercase hex. Two while it changes its key.
-    std::vector<std::string> peer_keys;
-    std::string service_auth_file;  // holds the credential for the registry, renewed by someone else
+    std::string service;  // the registry's service code
+    std::string url;      // wss://, on this PC too: the shared-memory route joins one account only
+    Authority authority;  // it lists the registry's key and gives the credential
+    std::string client_id;
+    // Memory only: never log or return these.
+    std::string client_secret;
+    std::string private_key_pem;  // Ed25519
+    std::function<void(const std::string&)> log;
 };
 
 class RegistryConfigError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
-
-// nullopt: no registry is set. Throws RegistryConfigError when it is set only halfway or a file
-// cannot be read. The key and the credential come from files, so that no child inherits them. The
-// credential lasts minutes (LUDIARS/Cernere spec/interface/service-link.md): it is read for each request.
-std::optional<RegistryOptions> load_registry_options(const proc::Env& env);
 
 // One operation of the registry's contract.
 struct Call {
@@ -49,7 +50,8 @@ int status_for(std::uint16_t error);
 
 class RegistryLink {
 public:
-    // Throws RegistryConfigError when the keys cannot be used. Connects at the first request.
+    // Opens the session with the authority in the background and keeps it. Throws RegistryConfigError
+    // when the key cannot be used.
     explicit RegistryLink(RegistryOptions options);
     ~RegistryLink();
     RegistryLink(const RegistryLink&) = delete;
@@ -57,13 +59,14 @@ public:
 
     // http::Transport. Thread-safe.
     http::Response request(const std::string& path, const http::Request& req) const;
+    // SHA-256 of this side's public key, which the authority must know. Not a secret.
+    const std::string& fingerprint() const;
+    // Requests under way end at once.
+    void stop();
 
 private:
     struct State;
     std::unique_ptr<State> state_;
 };
-
-// Carry the requests to kRegistryBase over a link made at the first of them.
-void mount_registry(proc::Env env);
 
 }  // namespace lictor::registry

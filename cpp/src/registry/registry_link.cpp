@@ -4,18 +4,17 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
+#include <chrono>
 #include <mutex>
 #include <string_view>
 #include <utility>
 
 #include <celeritas/node.hpp>
 #include <portus/cbor.hpp>
+#include <portus/service_session.hpp>
+#include <portus/service_trust.hpp>
 #include <portus/tls_mutual.hpp>
 
-#include "lictor/concordia.hpp"
 #include "lictor/jsutil.hpp"
 #include "lictor/session_secret.hpp"
 
@@ -44,31 +43,8 @@ constexpr std::uint16_t kReportStage = kContract + 0x0f;
 
 // The registry answers at once; this only bounds a caller that gave no limit.
 constexpr std::chrono::milliseconds kDefaultWait{10'000};
-constexpr std::uintmax_t kMaxFileBytes = std::uintmax_t{64} * 1024;
-
-constexpr const char* kLocalNameEnv = "LICTOR_REGISTRY_LOCAL_NAME";
-constexpr const char* kPrivateKeyEnv = "LICTOR_REGISTRY_KEY_FILE";
-constexpr const char* kPeerKeyEnv = "LICTOR_REGISTRY_PEER_KEY";
-constexpr std::size_t kMaxPeerKeys = 2;
-constexpr const char* kServiceAuthEnv = "LICTOR_REGISTRY_AUTH_FILE";
-
-std::string value_of(const proc::Env& env, const char* key) {
-    const auto it = env.find(key);
-    return it == env.end() ? std::string() : str::trim(it->second);
-}
-
-// The text of the file that the environment variable `key` named. An error names the variable, never the content.
-std::string read_file(const std::string& path, const char* key) {
-    if (path.empty()) throw RegistryConfigError(std::string(key) + " is not set");
-    const std::filesystem::path file(std::u8string(path.begin(), path.end()));
-    std::error_code ec;
-    const auto size = std::filesystem::file_size(file, ec);
-    if (ec || size == 0 || size > kMaxFileBytes) throw RegistryConfigError(std::string(key) + " names no usable file");
-    std::ifstream in(file, std::ios::binary);
-    std::string text{std::istreambuf_iterator<char>(in), {}};
-    if (!in || text.empty()) throw RegistryConfigError(std::string(key) + " names a file that cannot be read");
-    return text;
-}
+// A refused credential is given up for a new one, but not more often than this.
+constexpr std::chrono::seconds kRenewEvery{30};
 
 std::string header(const http::Request& req, std::string_view name) {
     const auto it = std::ranges::find(req.headers, name, &std::pair<std::string, std::string>::first);
@@ -131,24 +107,6 @@ const char* word_for(int status) {
 }
 }  // namespace
 
-std::optional<RegistryOptions> load_registry_options(const proc::Env& env) {
-    RegistryOptions out;
-    out.service = value_of(env, kRegistryServiceEnv);
-    if (out.service.empty()) return std::nullopt;
-    out.local_name = value_of(env, kLocalNameEnv);
-    out.private_key_pem = read_file(value_of(env, kPrivateKeyEnv), kPrivateKeyEnv);
-    const auto hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
-    for (const auto& part : str::split(value_of(env, kPeerKeyEnv), ",")) {
-        const std::string key = str::trim(part);
-        if (key.size() != 64 || !std::ranges::all_of(key, hex) || out.peer_keys.size() == kMaxPeerKeys)
-            throw RegistryConfigError(std::string(kPeerKeyEnv) + " is not one or two SHA-256 in lowercase hex");
-        out.peer_keys.push_back(key);
-    }
-    out.service_auth_file = value_of(env, kServiceAuthEnv);
-    (void)read_file(out.service_auth_file, kServiceAuthEnv);
-    return out;
-}
-
 std::optional<Call> call_for(const std::string& path, const http::Request& req) {
     const std::string body = req.body.value_or("{}");
     if (path == kSessions && req.method == "POST") return Call{kStart, Json::object({{"body", body}})};
@@ -189,93 +147,123 @@ int status_for(std::uint16_t error) {
     }
 }
 
+namespace {
+
+portus::ServiceLinkAnswer ask_authority(const celeritas::Peer& authority, portus::ServiceLinkOperation operation, const std::string& service_auth,
+                                        const Json& params, std::chrono::milliseconds wait) {
+    auto body = portus::cbor_encode(params);
+    if (!body.bytes) return {std::nullopt, "the request cannot be carried"};
+    auto answer = authority.call({.operation = static_cast<std::uint16_t>(operation),
+                                  .contract_version = portus::kServiceLinkVersion,
+                                  .service_auth = service_auth,
+                                  .subject_auth = {},
+                                  .params = std::move(*body.bytes)},
+                                 wait);
+    if (answer.body) return {std::move(answer.body), {}};
+    if (answer.refused) return {std::nullopt, "refused (" + std::to_string(answer.refused->code) + ")"};
+    return {std::nullopt, std::string(celeritas::to_string(answer.lost))};
+}
+
+}  // namespace
+
 struct RegistryLink::State {
-    std::string service_auth_file;
-    std::unique_ptr<celeritas::Node> node;
+    std::string service;
+    std::string fingerprint;
+    portus::ServiceTrust trust;
+    std::unique_ptr<celeritas::Node> node;  // asks trust
+    std::unique_ptr<portus::ServiceSession> session;
     std::optional<celeritas::Peer> peer;
+    std::mutex mu;
+    std::optional<std::chrono::steady_clock::time_point> renewed;
+
+    explicit State(const RegistryOptions& options)
+        : service(options.service), trust(kOwnService, portus::ServicePeer{.service = options.authority.service, .keys = options.authority.keys}) {}
+
+    // Whether the refused credential was given up, so that asking again makes sense.
+    bool renew() {
+        const std::lock_guard lock(mu);
+        const auto now = std::chrono::steady_clock::now();
+        if (renewed && now - *renewed < kRenewEvery) return false;
+        renewed = now;
+        session->forget_token(service);
+        return true;
+    }
 };
 
-RegistryLink::RegistryLink(RegistryOptions options) : state_(std::make_unique<State>()) {
+RegistryLink::RegistryLink(RegistryOptions options) : state_(std::make_unique<State>(options)) {
     celeritas::NodeOptions node;
     node.service = kOwnService;
     try {
-        // The registry knows this side by its key alone, so the certificate is made anew each time.
+        // The others know this side by its key alone, so the certificate is made anew each time.
         node.identity.certificate_pem = portus::tls_self_signed(options.private_key_pem);
     } catch (const std::invalid_argument&) {
-        throw RegistryConfigError(std::string(kPrivateKeyEnv) + " is not an Ed25519 private key");
+        throw RegistryConfigError("the key is not an Ed25519 private key");
     }
+    state_->fingerprint = portus::tls_key_sha256(node.identity.certificate_pem).value_or("");
     node.identity.private_key_pem = std::move(options.private_key_pem);
-    node.peer_check = [keys = options.peer_keys, service = options.service](const celeritas::PeerKey& peer) {
-        return std::ranges::find(keys, peer.sha256) != keys.end() ? std::optional(service) : std::nullopt;
-    };
-    node.local = false;  // it only calls; several Lictors run on one PC
+    node.peer_check = [trust = &state_->trust](const celeritas::PeerKey& peer) { return trust->service_for_key(peer.sha256); };
+    node.local = false;  // it only calls
     auto started = celeritas::Node::start(std::move(node));
     if (!started.node) throw RegistryConfigError("the session registry link cannot start: " + std::string(celeritas::to_string(started.error)));
-    state_->service_auth_file = std::move(options.service_auth_file);
     state_->node = std::move(started.node);
-    state_->peer = state_->node->peer({.service = options.service, .local_name = options.local_name});
+    state_->peer = state_->node->peer({.service = options.service, .local_name = {}, .url = options.url, .local = false});
+
+    portus::ServiceSessionOptions session;
+    session.client_id = std::move(options.client_id);
+    session.client_secret = std::move(options.client_secret);
+    session.key_sha256 = state_->fingerprint;
+    session.call = [authority = state_->node->peer({.service = options.authority.service, .local_name = {}, .url = options.authority.url, .local = false})](
+                       portus::ServiceLinkOperation operation, const std::string& service_auth, const Json& params, std::chrono::milliseconds wait) {
+        return ask_authority(authority, operation, service_auth, params, wait);
+    };
+    session.changed = [node = state_->node.get()] { node->recheck_peers(); };
+    session.log = std::move(options.log);
+    state_->session = std::make_unique<portus::ServiceSession>(state_->trust, std::move(session));
+    state_->session->start();
 }
 
-RegistryLink::~RegistryLink() = default;
+RegistryLink::~RegistryLink() { stop(); }
+
+const std::string& RegistryLink::fingerprint() const { return state_->fingerprint; }
+
+void RegistryLink::stop() {
+    // The connections first: whoever waits for an answer returns at once.
+    state_->node->stop();
+    state_->session->stop();
+}
 
 http::Response RegistryLink::request(const std::string& path, const http::Request& req) const {
     const auto call = call_for(path, req);
     if (!call) return refusal(404, "not_served", "the session registry has no such endpoint");
-    auto params = portus::cbor_encode(call->params);
+    const auto params = portus::cbor_encode(call->params);
     if (!params.bytes) return refusal(400, "invalid", "the request cannot be carried");
-    std::string service_auth;
-    try {
-        service_auth = str::trim(read_file(state_->service_auth_file, kServiceAuthEnv));
-    } catch (const RegistryConfigError& e) {
-        throw http::NetworkError(e.what(), false);
-    }
-    const auto wait = req.timeout_ms > 0 ? std::chrono::milliseconds(req.timeout_ms) : kDefaultWait;
+    const auto until = std::chrono::steady_clock::now() + (req.timeout_ms > 0 ? std::chrono::milliseconds(req.timeout_ms) : kDefaultWait);
     // An answer of another shape breaks the contract: it counts as none.
     const auto accept = [&](const Json& body) {
         const Json* carried = body.is_object() ? body.find(call->delivery ? "messages" : "reply") : nullptr;
         return carried && (call->delivery ? carried->is_array() : carried->is_string());
     };
-    const auto answer = state_->peer->call({.operation = call->operation,
-                                            .contract_version = kContractVersion,
-                                            .service_auth = std::move(service_auth),
-                                            .subject_auth = {},
-                                            .params = std::move(*params.bytes)},
-                                           wait, accept);
-    if (answer.body) return {200, call->delivery ? js::stringify(*answer.body) : answer.body->at("reply").as_string(), {}};
-    if (answer.refused) {
-        const int status = status_for(answer.refused->code);
-        return refusal(status, word_for(status), answer.refused->message);
-    }
-    throw http::NetworkError("the session registry did not answer: " + std::string(celeritas::to_string(answer.lost)),
-                             answer.lost != celeritas::Lost::NotSent);
-}
-
-void mount_registry(proc::Env env) {
-    struct Lazy {
-        std::mutex mu;
-        proc::Env env;
-        std::unique_ptr<RegistryLink> link;
-    };
-    // Lives until exit: a request that waits for a delivery may still be under way then.
-    auto* lazy = new Lazy();
-    lazy->env = std::move(env);
-    http::mount(kRegistryBase, [lazy](const std::string& path, const http::Request& req) {
-        const RegistryLink* link = nullptr;
-        {
-            std::lock_guard lock(lazy->mu);
-            if (!lazy->link) {
-                try {
-                    auto options = load_registry_options(lazy->env);
-                    if (!options) throw RegistryConfigError(std::string(kRegistryServiceEnv) + " is not set");
-                    lazy->link = std::make_unique<RegistryLink>(std::move(*options));
-                } catch (const RegistryConfigError& e) {
-                    throw http::NetworkError(e.what(), false);
-                }
-            }
-            link = lazy->link.get();
+    for (;;) {
+        auto service_auth = state_->session->token_for(state_->service);
+        if (!service_auth) throw http::NetworkError("there is no credential for the session registry", false);
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
+        if (left.count() <= 0) throw http::NetworkError("the credential for the session registry came too late", false);
+        const auto answer = state_->peer->call({.operation = call->operation,
+                                                .contract_version = kContractVersion,
+                                                .service_auth = std::move(*service_auth),
+                                                .subject_auth = {},
+                                                .params = *params.bytes},
+                                               left, accept);
+        if (answer.body) return {200, call->delivery ? js::stringify(*answer.body) : answer.body->at("reply").as_string(), {}};
+        if (answer.refused) {
+            const int status = status_for(answer.refused->code);
+            // Refused before anything was done, so it may be asked again.
+            if (status == 401 && state_->renew()) continue;
+            return refusal(status, word_for(status), answer.refused->message);
         }
-        return link->request(path, req);
-    });
+        throw http::NetworkError("the session registry did not answer: " + std::string(celeritas::to_string(answer.lost)),
+                                 answer.lost != celeritas::Lost::NotSent);
+    }
 }
 
 }  // namespace lictor::registry

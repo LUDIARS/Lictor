@@ -27,6 +27,14 @@ in [`../setup/setup.md`](../setup/setup.md). Runtime provider application is spe
 in [`runtime-model-effort.md`](./runtime-model-effort.md); root build freshness is
 specified by `SETUP-ROOT-BUILD-FRESHNESS`.
 
+## registry-link
+
+The one resident program per PC (`lictor-link`) that holds Lictor's service key and
+credential under an account of its own, and the small client side in Lictor that hands
+it requests about sessions (`cpp/src/link/`). Carrying the registry's contract itself
+stays in session-coordination (`cpp/src/registry/`). The behavioral contract is
+[`registry-link.md`](../interface/registry-link.md) (`SPEC-REGISTRY-LINK`).
+
 ## permission-governance
 
 Claude Code's permission routing. This domain owns the boundary between
