@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "lictor/link/message.hpp"
 #include "lictor/link/os_access.hpp"
 #include "lictor/link/pipe.hpp"
+#include "lictor/numeric.hpp"
 #include "lictor/platform.hpp"
 #include "link_fakes.hpp"
 #include "run_as.hpp"
@@ -65,7 +67,9 @@ int attack(const std::vector<std::string>& args) {
         const std::ifstream in(args[i], std::ios::binary);
         print(fs::path(args[i]).filename().string() + (in.is_open() ? "=open" : "=refused"));
     }
-    for (const auto& line : lictor::tests::try_process(std::stol(args.at(0)))) print(line);
+    const auto pid = lictor::parse_int<long>(args.at(0));
+    if (!pid) throw std::runtime_error("not a process id: " + args.at(0));
+    for (const auto& line : lictor::tests::try_process(*pid)) print(line);
     for (const auto& line : lictor::tests::try_pipe(args.at(1))) print(line);
     return 0;
 }
@@ -239,6 +243,7 @@ void test(Stage& stage) {
 
 }  // namespace
 
+// NOLINTNEXTLINE(cpp-rules-C3.2): the same program plays the other accounts (ask, attack, squat), so its arguments pick the role (§C3.2)
 int main(int argc, char** argv) {
     auto args = lictor::platform::args_utf8(argc, argv);
     try {
