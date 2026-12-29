@@ -227,7 +227,8 @@ RegistryLink::~RegistryLink() { stop(); }
 const std::string& RegistryLink::fingerprint() const { return state_->fingerprint; }
 
 void RegistryLink::stop() {
-    // The connections first: whoever waits for an answer returns at once.
+    // The connections first: what is under way may end within NodeOptions::stop_drain, then whoever still
+    // waits for an answer returns.
     state_->node->stop();
     state_->session->stop();
 }
