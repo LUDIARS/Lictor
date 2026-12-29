@@ -66,7 +66,7 @@ std::optional<sockaddr_un> address_of(const std::string& path) {
 }
 
 const sockaddr* generic(const sockaddr_un& address) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the socket API takes every address type as sockaddr
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the socket API takes every address type as sockaddr (§C2.5)
     return reinterpret_cast<const sockaddr*>(&address);
 }
 

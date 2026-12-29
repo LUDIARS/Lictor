@@ -19,6 +19,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "lictor/numeric.hpp"
+
 namespace lictor::tests {
 
 namespace {
@@ -69,6 +71,12 @@ bool reads(const std::string& path) {
     return true;
 }
 
+uid_t uid_of(const std::string& account) {
+    const auto id = lictor::parse_int<uid_t>(account);
+    if (!id) throw std::runtime_error("not an account number: " + account);
+    return *id;
+}
+
 }  // namespace
 
 Accounts test_accounts() { return {.link = "61001", .app = "61002", .other = "61003"}; }
@@ -76,10 +84,10 @@ Accounts test_accounts() { return {.link = "61001", .app = "61002", .other = "61
 std::string cannot_run_as() { return ::geteuid() == 0 ? "" : "it has to run as root"; }
 
 std::unique_ptr<Program> run_as(const std::string& account, const std::vector<std::string>& command, const std::string& output) {
-    const auto id = static_cast<uid_t>(std::stoul(account));
+    const auto id = uid_of(account);
     std::vector<char*> argv;
     argv.reserve(command.size() + 1);
-    for (const auto& part : command) argv.push_back(const_cast<char*>(part.c_str()));  // NOLINT(cppcoreguidelines-pro-type-const-cast): execv
+    for (const auto& part : command) argv.push_back(const_cast<char*>(part.c_str()));  // NOLINT(cppcoreguidelines-pro-type-const-cast): execv takes char* and does not write to it (§C2.5)
     argv.push_back(nullptr);
     const int out = ::open(output.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, S_IRUSR | S_IWUSR);
     if (out < 0) throw std::runtime_error("no output file");
@@ -95,7 +103,7 @@ std::unique_ptr<Program> run_as(const std::string& account, const std::vector<st
 }
 
 void give(const std::string& path, const std::string& account, Access access) {
-    const auto id = static_cast<uid_t>(std::stoul(account));
+    const auto id = uid_of(account);
     struct stat status{};
     if (::stat(path.c_str(), &status) != 0) throw std::runtime_error("nothing to give");
     const mode_t own = S_ISDIR(status.st_mode) ? S_IRWXU : S_IRUSR | S_IWUSR;
