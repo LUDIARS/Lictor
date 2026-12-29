@@ -182,6 +182,8 @@ void FakeRegistry::on(std::uint16_t n, const Json& params, const celeritas::Repl
         reply.refuse({.code = kContract + 5, .retryable = false, .message = "the question is already closed", .diagnostics = {}});
     } else if (n == 0x06) {
         reply.finish(encoded(Json::object({{"other", 1}})));  // breaks the contract
+    } else if (n == 0x07) {
+        reply.finish(encoded(Json::object({{"reply", params.at("body")}})));  // the same body back
     } else {
         reply.finish(encoded(Json::object({{"reply", R"({"ok":true,"load":0.5})"}})));
     }

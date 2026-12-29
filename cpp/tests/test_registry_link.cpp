@@ -119,6 +119,9 @@ void requests(Caller& caller, lictor::tests::FakeRegistry& registry) {
     check(caller.failure("POST", "/v1/sessions/lictor-a/answer-question") == std::pair{409, std::optional(Kind::rejected)}, "a refusal keeps its meaning");
     check(caller.failure("GET", "/v1/sessions/lictor-a/discord-channels") == std::pair{404, std::optional(Kind::rejected)}, "what it does not serve");
     check(caller.failure("POST", "/v1/stat/lictor-a").second == Kind::outcome_unknown, "a broken answer leaves the outcome open");
+    // Far more than one frame of the connection holds, so it travels in parts both ways.
+    const lictor::Json frame = lictor::Json::object({{"text", std::string(300'000, 'f') + "end"}});
+    check(caller.client->fetch_json("POST", "/v1/sessions/lictor-a/transcript-frame", frame, 5'000) == frame, "a long body arrives whole, and so does a long answer");
 
     lictor::SessionChannel channel = lictor::open_session_channel(*caller.client, "lictor-a", std::nullopt, {});
     std::vector<std::string> got;

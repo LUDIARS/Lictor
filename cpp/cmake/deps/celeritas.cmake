@@ -5,7 +5,7 @@ include(FetchContent)
 set(CELERITAS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(celeritas
     GIT_REPOSITORY https://github.com/LUDIARS/Celeritas.git
-    GIT_TAG e59ac62f2c1635d1f325eebc95b90a10e45600d0)
+    GIT_TAG 5d125355e3b22c751a99a2fb29b551ed59417d58)
 FetchContent_MakeAvailable(celeritas)
 
 # Windows finds the contracts runtime only beside the executable or on PATH.
