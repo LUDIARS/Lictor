@@ -111,7 +111,12 @@ std::optional<std::int64_t> mtime_ms(const std::string& path) {
     std::error_code ec;
     const auto t = fs::last_write_time(to_fs_path(path), ec);
     if (ec) return std::nullopt;
+#if defined(__cpp_lib_chrono) && __cpp_lib_chrono >= 201907L
     const auto sys = std::chrono::clock_cast<std::chrono::system_clock>(t);
+#else
+    // libc++ (macOS) has no clock_cast; its file_clock converts by itself.
+    const auto sys = std::chrono::file_clock::to_sys(t);
+#endif
     return std::chrono::duration_cast<std::chrono::milliseconds>(sys.time_since_epoch()).count();
 }
 
