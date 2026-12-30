@@ -5,15 +5,6 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)tests/(?:build-vendored-deps|node-pty-helper)\\.test\\.ts$"
-    },
-    {
-      "pathPattern": "(^|/)scripts/(?:build-vendored-deps|ensure-node-pty-helper)\\.mjs$"
-    },
-    {
-      "pathPattern": "(^|/)tests/(?:local-server|smoke-roundtrip|smoke-sidecar)\\.mjs$"
-    },
-    {
       "pathPattern": "(^|/)cpp/tests/(?!test_(?:launch_stages|link_pipe|permission_answer|registry_link|service_operation|session_registry|session_secret|work_chains)\\.|link_accounts_test\\.)[^/]+$"
     }
   ],

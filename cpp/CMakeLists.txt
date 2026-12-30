@@ -1,5 +1,5 @@
-# Feasibility prototype for the Lictor C++ port.
-# See spec/plan/2026-12-13-cpp-migration.md. Not wired into npm or bin/lictor.mjs.
+# Lictor (C++). The TypeScript version was removed on 2026-12-30.
+# History: spec/plan/2026-12-13-cpp-migration.md.
 cmake_minimum_required(VERSION 3.24)
 project(lictor_cpp VERSION 0.0.1 LANGUAGES CXX)
 
@@ -55,9 +55,11 @@ if(NOT TARGET portus::portus)
     add_subdirectory("${PORTUS_SOURCE_DIR}" portus EXCLUDE_FROM_ALL)
 endif()
 
-# The version comes from package.json (src/version.ts reads it at run time).
-file(READ ${CMAKE_CURRENT_SOURCE_DIR}/../package.json LICTOR_PACKAGE_JSON)
-string(JSON LICTOR_VERSION_FROM_PACKAGE GET "${LICTOR_PACKAGE_JSON}" version)
+# The version is the one line in cpp/VERSION (it came from package.json until
+# the TypeScript version was removed).
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION LICTOR_VERSION_FROM_PACKAGE LIMIT_COUNT 1)
+string(STRIP "${LICTOR_VERSION_FROM_PACKAGE}" LICTOR_VERSION_FROM_PACKAGE)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)
 
 add_library(lictor_core STATIC)
 # Every source is listed here: a new file is built only after it is added.

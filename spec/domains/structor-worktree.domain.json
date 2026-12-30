@@ -5,13 +5,7 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)src/structor/[^/]+\\.ts$"
-    },
-    {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/structor/[^/]+$"
-    },
-    {
-      "pathPattern": "(^|/)tests/(?:structor-worktree)\\.test\\.ts$"
     }
   ],
   "specRefs": [

@@ -5,25 +5,7 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)src/(?:transcript-sink|transcript-tail|transcript-path-report|user-activity|process-tree|stat|cost-one-shot|osc|auto-title)\\.ts$"
-    },
-    {
-      "pathPattern": "(^|/)tests/(?:transcript|stat|cost|auto-title|user-activity|process-tree)[a-z0-9-]*\\.test\\.ts$"
-    },
-    {
-      "pathPattern": "(^|/)src/(?:agy-(?:binding|database|pty|steps|transcript|turns|wire)|grok-(?:transcript-frames|transcript-pin|turn-frames))\\.ts$"
-    },
-    {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:agy_binding|agy_database|agy_pty|agy_steps|agy_transcript|agy_turns|agy_wire|auto_title|cost_one_shot|grok_transcript_frames|grok_transcript_pin|grok_turn_frames|osc|process_tree|stat|transcript_path_report|transcript_sink|transcript_tail|turn_result|user_activity)\\.(?:cpp|hpp)$"
-    },
-    {
-      "pathPattern": "(^|/)src/contracts/(?:agy-binding|agy-step|agy-turn|grok-transcript-frames|grok-transcript-pin|grok-turn-frames)\\.contract\\.ts$"
-    },
-    {
-      "pathPattern": "(^|/)tests/(?:agy-transcript|osc)\\.test\\.ts$"
-    },
-    {
-      "pathPattern": "(^|/)tests/fixtures/agy-transcript\\.ts$"
     }
   ],
   "specRefs": [

@@ -5,12 +5,6 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)src/send-file-(?:hook|relay)\\.ts$"
-    },
-    {
-      "pathPattern": "(^|/)tests/send-file-[a-z0-9-]+\\.test\\.ts$"
-    },
-    {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:send_file_hook|send_file_relay)\\.(?:cpp|hpp)$"
     }
   ],

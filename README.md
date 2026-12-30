@@ -4,10 +4,14 @@ Agent TUI CLI (**Claude Code / OpenAI Codex / Ollama**) 間の連携通信を担
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License" /></a>
-  <a href="https://github.com/LUDIARS/Lictor/actions"><img src="https://github.com/LUDIARS/Lictor/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/LUDIARS/Lictor/actions"><img src="https://github.com/LUDIARS/Lictor/actions/workflows/cpp.yml/badge.svg" alt="CI" /></a>
 </p>
 
 ---
+
+> **実装は C++ のみ** (`cpp/`)。TypeScript (Node) 版は 2026-12-30 に削除した。
+> 実行ファイル 1 つ (`lictor` / `lictor.exe`) で動き、Node も `npm install` も要らない。
+> ビルド手順は [cpp/README.md](cpp/README.md)。
 
 Lictor keeps **agent sessions working together** through
 [Concordia](https://github.com/LUDIARS/Concordia): it restores delegation links,
@@ -116,7 +120,7 @@ repo + branch + dirty/unpushed marks, runs the 10-minute /stat polling
 that used to live in per-session hooks, and proxies chat/event/conflicts
 calls so hooks don't have to know the Concordia URL.
 
-Since v0.3 lictor spawns claude inside a pty it controls (via `node-pty`),
+Since v0.3 lictor spawns claude inside a pty it controls (ConPTY on Windows, forkpty elsewhere),
 which lets the sidecar inject keystrokes into claude's TUI input — used
 today by `POST /v1/rename` to type `/rename <text>\r` on the user's behalf
 so the session name visible on claude.ai/code can be set from a hook or CLI
@@ -172,7 +176,7 @@ Concordia の PR 一覧で受付を照合してください。
 |--------|----------------------------|----------------------------------------|--------|
 | GET    | `/v1/health`               | —                                      | `{"ok":true}` |
 | GET    | `/api/health`              | —                                      | `{"ok":true,"service":"lictor","version":"<semver>"}` — LUDIARS のサービスに共通の形 (AIFormat RULE_SRE §2) |
-| GET    | `/v1/version`              | —                                      | `{"name":"lictor","version":"<semver>"}` — version of the lictor binary running this sidecar (which can differ from a globally-installed `lictor` if you `npm link` from a checkout) |
+| GET    | `/v1/version`              | —                                      | `{"name":"lictor","version":"<semver>"}` — version of the lictor binary running this sidecar (which can differ from the `lictor` on PATH if several builds are installed) |
 | GET    | `/v1/meta`                 | —                                      | Session meta + persona JSON |
 | GET    | `/v1/concordia/session`    | —                                      | `{session_id, persona, role_label, concordia_enabled, discord}` — `discord` = held Discord channel ids (session + meta) |
 | GET    | `/v1/pending-tasks/stat-collect/<task_id>` | —                         | `{instructions}` for a retained periodic status request in this sidecar, or 404 |
@@ -240,7 +244,7 @@ stripped first).
 | `LICTOR_ATTACH`              | (unset)     | `0` disables bridge attach; `1` attaches regardless of `CLAUDE_CODE_ENVIRONMENT_KIND` |
 | `LICTOR_ATTACH_KINDS`        | `bridge`    | Comma-separated `CLAUDE_CODE_ENVIRONMENT_KIND` values that `lictor cli attach-hook` attaches to |
 | `LICTOR_STRUCTOR_BIN`        | `%LOCALAPPDATA%\Structor\bin\structor.exe` (Windows) | Structor executable used by `/v1/worktree` and `lictor cli wt` |
-| `LICTOR_NATIVE_HOOKS`        | unset (TS hooks)          | Absolute path to the C++ `lictor-cpp` build. When set and present, the hooks Lictor injects (`permission-hook` / `ask-question-hook` / `notification-hook` / `send-file-hook` / `session-id-hook`) run from it. `attach-deliver` is user-registered: point its command at `lictor-cpp cli attach-deliver <Event>` instead (C++ migration Phase 1, `spec/plan/2026-12-13-cpp-migration.md`) |
+| `LICTOR_NATIVE_HOOKS`        | unset (this exe)            | Absolute path to another `lictor` build to run the injected hooks (`permission-hook` / `ask-question-hook` / `notification-hook` / `send-file-hook` / `session-id-hook`) from. Unset: the hooks call the running executable itself. Kept from the TS → C++ migration (`spec/plan/2026-12-13-cpp-migration.md`) |
 | `LICTOR_PIN_TRANSCRIPT`      | (unset)     | Set to `1` to pin the session-id (`--session-id`) and export `LICTOR_TRANSCRIPT_FILE` to the child even when Concordia is disabled. For headless workers that need to read their own transcript |
 | `LICTOR_INITIAL_PROMPT_FILE` | (unset) | Absolute path of a UTF-8 file (max 64 KiB) holding the first request. Lictor copies it into the session dir (`<workspace>/.lictor/sessions/<id>/`) and, for claude, appends `-- "次のファイルを読み、その依頼に従ってください: <copy>"` to the launch args instead of typing the text; a matching first inject is then dropped. Other providers or a failed check launch as before and post `lictor.initial_prompt.fallback`. Not inherited by the child. See DESIGN "Initial prompt as a launch argument" |
 | `CONCORDIA_DELEGATION_PROMPT_FILE` | (unset) | Set by Concordia `/v1/delegation/invoke` to a rendered prompt file. Lictor reads it and pastes+submits it into the wrapped CLI once the TUI is up (delegation auto-inject) |
@@ -381,15 +385,9 @@ old hook entries after one stable week.
 
 ## Local test server
 
-For tweaking endpoints without spinning up a real Claude Code session:
-
-```sh
-npx tsx tests/local-server.mjs
-```
-
-Brings up the sidecar with `ptyWriter` replaced by a stdout logger, so
-`POST /v1/rename` prints what bytes _would have_ hit claude's TUI. Useful
-for HTTP-layer iteration and curl-driven smoke checks.
+The TypeScript local test server (`tests/local-server.mjs`) was removed with the
+TypeScript version. The C++ tests (`ctest`, `cpp/tests/`) cover the sidecar
+routes against an in-process sidecar.
 
 ## v0.4 — bidirectional Concordia loop
 
@@ -442,16 +440,15 @@ reacting to Concordia state and relaying changes back automatically:
 - v0.1 — Concordia integration + auto title + stat cron + chat/event/conflicts proxies.
 - v0.0 — title set/reset, meta GET, health.
 
-Not yet published to npm; install from source.
+Install from source (C++). See [cpp/README.md](cpp/README.md) for the full build
+(Portus and Lorica are required; Windows uses clang-cl + Ninja with a static CRT).
 
 ```sh
 git clone https://github.com/LUDIARS/Lictor.git
-cd Lictor
-git submodule update --init   # lib/vestigium (vendored dep)
-npm run setup                 # builds lib/vestigium (npm does not build file: deps)
-npm install
-npm run build
-npm link   # exposes `lictor` on PATH
+cmake -S Lictor/cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DPORTUS_SOURCE_DIR=<Portus>/cpp -DCMAKE_PREFIX_PATH=<Lorica install prefix>
+cmake --build build
+# put build/lictor-cpp(.exe) on PATH as `lictor` (`lictor.exe` on Windows)
 ```
 
 ## License

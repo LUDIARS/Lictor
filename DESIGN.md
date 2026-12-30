@@ -1,5 +1,7 @@
 # Lictor — Design Notes
 
+> 2026-12-30: 実装は C++ のみ (`cpp/`)。本文の `src/*.ts` は TS 版の名前で、対応する C++ のファイルは [cpp/PORTING.md](cpp/PORTING.md) を見る。
+
 Implementation binding relay: [LI-BIND-01](spec/feature/implementation-bind.md)
 keeps Cc as the state owner and preserves safe rejection versus unknown-result
 semantics across the sidecar. It does not retry writes automatically.

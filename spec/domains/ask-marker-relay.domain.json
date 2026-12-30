@@ -5,12 +5,6 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)src/(?:answer-code|ask-json|ask-marker|ask-marker-activation|ask-question-hook|ask-question-relay|pending-question-gate|task-inquiry)\\.ts$"
-    },
-    {
-      "pathPattern": "(^|/)tests/(?:ask-[a-z0-9-]+|answer-code|pending-question-gate|task-inquiry)\\.test\\.ts$"
-    },
-    {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:answer_code|ask_json|ask_marker|ask_marker_activation|ask_question_hook|ask_question_relay|pending_question_gate|task_inquiry)\\.(?:cpp|hpp)$"
     }
   ],

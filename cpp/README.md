@@ -1,10 +1,10 @@
 # Lictor C++ 版
 
-`src/` の TypeScript 実装を C++ に移したもの。 計画は
+Lictor の実装。もとは `src/` の TypeScript 実装を C++ に移したもので、TS 版は 2026-12-30 に削除した。 計画は
 [spec/plan/2026-12-13-cpp-migration.md](../spec/plan/2026-12-13-cpp-migration.md)、
 ファイルごとの対応表は [PORTING.md](PORTING.md)。
 
-実行ファイル 1 つ (`lictor` / `lictor.exe`) で TS 版と同じコマンドが動く。
+実行ファイル 1 つ (`lictor` / `lictor.exe`) で全部のコマンドが動く。
 Node も `npm install` も要らない。
 
 ```sh
@@ -40,7 +40,6 @@ cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DPORTUS_SOURCE_DIR=<Portus>/cpp -DCMAKE_PREFIX_PATH=<Lorica の install 先>
 cmake --build build
 ctest --test-dir build --output-on-failure
-node cpp/tests/hook-parity.mjs build/lictor-cpp   # TS 版との差分テスト (要 npm run build)
 ```
 
 `-DLICTOR_BUILD_REGISTRY_LINK=ON` を足すと、登録先への常駐 `lictor-link` とその試験も組み立てる。契約の実行時つきの Lorica が要り、
@@ -59,8 +58,7 @@ Windows は OpenSSL と C++ ランタイムを静的リンクする (vcpkg `x64-
 | `tests/test_link_pipe.cpp` | Lictor と常駐の間の口。つなげる利用者、混雑、途中で落ちたとき、ファイルの許可 |
 | `tests/test_registry_link.cpp` | Lictor の口から登録先までの通し (本物の接続。鍵はその場で作る) |
 | `tests/link-accounts.sh` / `.ps1` | 本物の `lictor-link` と、別の利用者のプログラム。管理者で動かす (ctest には入らない) |
-| `tests/hook-parity.mjs` | hook を TS 版と C++ 版で同じ入力から起動して比べる差分テスト |
 | `tests/gen-node-fixtures.mjs` | `tests/node-cases.json` を Node から生成 |
-| `tests/gen-sanitizer-fixtures.ts` | `tests/sanitizer-cases.json` を TS 実装から生成 |
+| `tests/sanitizer-cases.json` | TS 実装から生成した期待値 (TS 版の削除で固定。生成元はもう無い) |
 
-TS のテスト (`npm test`) は C++ 側に置き換わるまで残す。 TS 版は差分テストの基準として残っている。
+TS のテスト (`npm test`) と TS 版との差分テスト (hook-parity) は、TS 版と一緒に 2026-12-30 に削除した。

@@ -5,13 +5,7 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)src/attach/[^/]+\\.ts$"
-    },
-    {
       "pathPattern": "(^|/)cpp/(?:include/lictor|src)/attach/[^/]+$"
-    },
-    {
-      "pathPattern": "(^|/)tests/(?:bridge-attach)\\.test\\.ts$"
     }
   ],
   "specRefs": [
