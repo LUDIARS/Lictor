@@ -6,8 +6,9 @@
 #   C++ ランタイムは静的 (/MT)、OpenSSL も静的リンクにする。
 # - 試験は時間を測る項目が混むと落ちることがあるので、ctest は 1 回だけ繰り返す (until-pass:2)。
 param(
-    [string]$PortusRepo = 'E:/Document/Ars/Portus',
-    [string]$LoricaRepo = 'E:/Document/Ars/Lorica',
+    # 既定は Lictor のリポの隣にある Portus / Lorica の checkout。
+    [string]$PortusRepo = (Join-Path $PSScriptRoot '../../../Portus'),
+    [string]$LoricaRepo = (Join-Path $PSScriptRoot '../../../Lorica'),
     [string]$OpenSslRoot = 'C:/Program Files/OpenSSL-Win64',
     [string]$BuildDir = 'build/review'
 )

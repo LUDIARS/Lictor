@@ -72,7 +72,7 @@ architecture, `cpp/README.md` for the build.
 ## デプロイの注意
 
 - main へマージしても、配っている実行ファイルは変わらない。`cpp/README.md` の手順で
-  組み立て直し、各 PC の `lictor.exe` (本社PCは `%LOCALAPPDATA%\Programs\Lictor\lictor.exe`)
+  組み立て直し、各 PC の `lictor.exe` (例: `%LOCALAPPDATA%\Programs\Lictor\lictor.exe`)
   を置き換える。
 - 既に起動中の wrapper は古い実行ファイルのまま動く。反映には該当セッションの
   Lictor 再起動 (再 spawn) が必要。
