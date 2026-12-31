@@ -7,7 +7,8 @@
 namespace lictor::tests {
 struct DeliveryFixture {
     Folder folder;
-    std::string path = folder.file("receipts.db");
+    // The ledger is not opened through a link, and the temporary folder of macOS is one.
+    std::string path = (std::filesystem::canonical(folder.file("")) / "receipts.db").string();
     DeliveryFixture() {
         if (!initialize_delivery_ledger(path))
             throw std::runtime_error("cannot provision the test ledger");
