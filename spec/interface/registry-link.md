@@ -118,3 +118,72 @@ Windows のパイプは、`client` のほかの利用者と、ネットワーク
 
 `cpp/tests/link-accounts.sh` (Windows は `.ps1`) が、本物の `lictor-link` を専用の利用者で動かし、ほかの利用者のプログラムから、
 ファイル、プロセスのメモリ、口を試す。鍵、資格、認証局、登録先は、試験の中だけの使い捨てである。
+
+## Linux CI で照合する SFPC v4 の範囲
+
+`linux-clang` の通常の CTest で `sfpc4.request.*` と `sfpc4.response.*` を別々に実行する。
+`sfpc4.both.*` は二方向にまたがる検査。名前の末尾は 16 進数の operation、または試験名。
+`cpp/tests/registry_report.py` は JUnit の各名前と実行済み印を照合し、確認できた結果だけを表と JSON に出す。
+既存の 2 スイートも必須。欠落・重複・未実行・失敗・未知の v4 項目があれば不合格とする。
+
+### 要求と成功応答
+
+照合元は Portus の ServiceLinkOperation と Lictor の registry_link.cpp。
+ALPN は `ludiars-service/4`、WebSocket は `ludiars-service.4`、契約版は 1。
+0901–090f は実装上の暫定番号。登録先との正式採番や互換性は相手側でも確認する。
+いずれも通常の要求。接続内の requestId で応答を対応付ける。chain や call を追加しない。
+サービス資格を使い、登録先に対する subject_auth は空。CBOR の params と応答の項目を下表に示す。
+括弧の中は省略可。B は文字列 body（元の本文なしなら `{}`）、S は文字列 session と secret、
+R は文字列 reply。S はセッション用の 2 ヘッダーから取り出し、欠落時は空文字になる。認可判定は登録先が行う。
+
+|operation|呼出し|params|応答|
+|---|---|---|---|
+|0501|open_session|key|session, token, expiresInMs, register|
+|0502|issue_service_auth|session, audience|token, expiresInMs|
+|0503|wait_register|session, revision|(register)|
+|0901|登録 POST /v1/sessions|B|R|
+|0902|終了 DELETE|S, B|R|
+|0903|状態 PATCH|S, B|R|
+|0904|PATCH working-targets|S, B|R|
+|0905|POST event|S, B|R|
+|0906|POST /v1/stat/{id}|S, B|R|
+|0907|POST transcript-frame|S, B|R|
+|0908|POST permission-request|S, B|R|
+|0909|POST pending-question|S, B|R|
+|090a|POST answer-question|S, B|R|
+|090b|POST pending-question/{n}/resolve|S, question（整数 n）|R|
+|090c|GET pending-tasks|S, B|R|
+|090d|POST session-end-done|S, B|R|
+|090e|POST deliveries|S, after, waitMs|messages 配列、配送側で seq も必要|
+|090f|POST launch-stage|S, B|R|
+
+相対名の基点は `/v1/sessions/{id}`。090e の after と wait_ms は数値でなければ 0 で整数に変換する。
+R の内部と B の意味は[登録クライアント](session-registry-client.md)側の責務。
+登録では id, provider, repo_path, repo_origin（null 可）, host と任意の branch, transcript_path, metadata を使う。
+状態変更は current_task, branch, repo_path, repo_origin, transcript_path, active_repos, metadata の部分更新。
+event は kind と任意の payload, ts。履歴は seq, kind, payload に対する persisted を確認する。
+転送試験の合成本文は、登録先での業務上の受理を保証しない。
+
+エラーは operation と別の番号空間で、0901–0907 の順に 400, 401, 400, 404, 409, 429, 503 に変換する。
+401 では資格の再取得と 1 回の再試行を確認する。応答の型違いや送信後の切断は結果不明。
+切断試験では登録先を同一ポートで再起動し、別の要求の成功と先の要求が重複しないことを数える。
+並列試験では資格取得後に異なる要求へ逆順で回答し、本文の対応を確かめる。
+フレーム単体では requestId 413 の一致も検査する。これは試験値であり予約番号ではない。
+
+### Sidecar の別契約
+
+work_chains.cpp のローカル操作は 1 binding-write、2 service-operate、3 review-submit、
+4 pr-submit、5 worktree-operate、6 session-shutdown。上表のサービス操作には含めない。
+チェーン利用時の ctx は chain, call（起点は文字列 1）, unitLimit が必須で waitMs, deadline は任意。
+Portus の照会は chain, call, afterSeq、取消要求は chain, call, cancelId, reason。
+取消応答は disposition, chainState, seq。通常の応答は chain, call, seq, chainState, trace と成功時必須の data。
+trace の単位は unit, name, status, seq と条件付きの effect, error、任意の key, after, startedAt,
+finishedAt, result, req, res。req があれば to, operation, input、res があれば observed と任意の code。
+既存の test_work_chains.cpp が再試行・競合などを扱う。v4 の件数には含めない。
+
+### 委託入力の境界
+
+test_session_registry.cpp の delegated_turns は agy と codex の登録、配送、宛先照合、
+初回と追加の入力、合成応答の順序、状態更新を検査する。端末とモデルは代役で、通信試験とは別に数える。
+実機では対象の登録済みセッションへの session.inject と履歴・状態の両方を突き合わせる。
+端末への書込みや配送確認だけではモデルの応答を示さない。

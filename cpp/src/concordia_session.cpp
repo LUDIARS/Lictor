@@ -86,7 +86,7 @@ std::shared_ptr<ConcordiaSlot> try_register_concordia(const Meta& meta, const Pr
         SessionEventRelayOptions ro;
         ro.on_drop = [report](const InjectDrop& drop) { report(kInjectDroppedKind, inject_drop_payload(drop)); };
         ro.log = [](const std::string& m) { std::fputs(("lictor: " + m + "\n").c_str(), stderr); };
-        SessionChannel channel = open_session_channel(*client, sid, enrollment, std::move(ro));
+        SessionChannel channel = open_session_channel(*client, sid, enrollment, std::move(ro), extras.fallback);
         channel.wait_until_open(kSessionChannelOpenWaitMs);
 
         auto slot = std::make_shared<ConcordiaSlot>();

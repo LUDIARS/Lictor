@@ -1,5 +1,6 @@
 // Domain: test-support
 #include "link_fakes.hpp"
+#include "delivery_fixture.hpp"
 
 #include <chrono>
 #include <optional>
@@ -27,9 +28,9 @@ constexpr std::uint16_t kContract = 0x0900;
 
 std::string encoded(const Json& body) { return portus::cbor_encode(body).bytes.value_or(""); }
 
-std::unique_ptr<celeritas::Node> started(celeritas::NodeOptions options) {
+std::unique_ptr<celeritas::Node> started(celeritas::NodeOptions options, std::uint16_t port = 0) {
     options.local = false;
-    options.remote = celeritas::RemoteListener{.address = "127.0.0.1", .port = 0};
+    options.remote = celeritas::RemoteListener{.address = "127.0.0.1", .port = port};
     auto out = celeritas::Node::start(std::move(options));
     if (!out.node) throw std::runtime_error("a fake cannot listen: " + out.detail);
     return std::move(out.node);
@@ -62,7 +63,10 @@ FakeAuthority::FakeAuthority(const Keys& lictor, const Keys& registry, std::stri
     options.peer_check = [this](const celeritas::PeerKey& key) { return key.sha256 == lictor_key_ ? std::optional<std::string>("lictor") : std::nullopt; };
     options.verify = [this](const celeritas::Credentials& given) -> std::optional<celeritas::Caller> {
         const bool opens = given.operation == static_cast<std::uint16_t>(ServiceLinkOperation::open_session);
-        if (given.service_auth != (opens ? basic_ : "own-token")) return std::nullopt;
+        if (given.service_auth != (opens ? basic_ : "own-token")) {
+            denied = true;
+            return std::nullopt;
+        }
         return celeritas::Caller{given.connected_service, std::nullopt};
     };
     for (const auto operation : {ServiceLinkOperation::open_session, ServiceLinkOperation::issue_service_auth, ServiceLinkOperation::wait_register})
@@ -125,15 +129,23 @@ Json FakeAuthority::listing() const {
 
 void FakeAuthority::answer(const celeritas::Request& request, const celeritas::Reply& reply) {
     std::unique_lock lock(mu_);
+    const auto& p = request.params;
+    const bool source = request.contract_version == 1 && request.caller.service == "lictor";
     Json body = Json::object();
     if (request.operation == static_cast<std::uint16_t>(ServiceLinkOperation::open_session)) {
+        opened = source && p.members().size() == 1 && p.at("key").as_string() == lictor_key_;
         ++sessions_;
         body = Json::object({{"session", "s" + std::to_string(sessions_)}, {"token", "own-token"}, {"expiresInMs", 900'000}, {"register", listing()}});
     } else if (request.operation == static_cast<std::uint16_t>(ServiceLinkOperation::issue_service_auth)) {
+        granted = source && p.members().size() == 2 && p.at("session").as_string() == "s1" && p.at("audience").as_string() == "registry";
         issued_.push_back("issued-token-" + portus::base64url_encode(portus::random_bytes(12)));
         body = Json::object({{"token", issued_.back()}, {"expiresInMs", 900'000}});
     } else {
         const std::string known = request.params.at("revision").as_string();
+        if (source && p.members().size() == 2 && p.at("session").as_string() == "s1") {
+            if (known == "r1") waited = true;
+            if (known == "r2") adopted = true;
+        }
         const auto now = [&] { return "r" + std::to_string(revision_); };
         changed_.wait_for(lock, std::chrono::seconds(2), [&] { return stopping_ || known != now(); });
         if (known != now()) body = Json::object({{"register", listing()}});
@@ -142,7 +154,7 @@ void FakeAuthority::answer(const celeritas::Request& request, const celeritas::R
     reply.finish(encoded(body));
 }
 
-FakeRegistry::FakeRegistry(const Keys& own, const Keys& lictor, FakeAuthority& authority) {
+FakeRegistry::FakeRegistry(const Keys& own, const Keys& lictor, FakeAuthority& authority, Handler handler, std::uint16_t port) {
     celeritas::NodeOptions options;
     options.service = "registry";
     options.identity = {own.certificate, own.private_key};
@@ -150,12 +162,15 @@ FakeRegistry::FakeRegistry(const Keys& own, const Keys& lictor, FakeAuthority& a
     options.verify = [&authority](const celeritas::Credentials& c) {
         return authority.accepts(c.service_auth) ? std::optional(celeritas::Caller{c.connected_service, std::nullopt}) : std::nullopt;
     };
-    for (std::uint16_t n = 1; n <= 0x0e; ++n)
+    for (std::uint16_t n = 1; n <= 0x0f; ++n)
         options.operations.push_back({.number = static_cast<std::uint16_t>(kContract + n),
                                       .contract_versions = {1},
                                       .errors = {.version_unsupported = kContract + 1, .unauthenticated = kContract + 2, .busy = kContract + 6, .unavailable = kContract + 7},
-                                      .handle = [this, n](celeritas::Request&& r, const celeritas::Reply& reply) { on(n, r.params, reply); }});
-    node_ = started(std::move(options));
+                                      .handle = [this, n, handler](celeritas::Request&& r, const celeritas::Reply& reply) {
+                                          if (handler) handler(r, reply);
+                                          else on(n, r.params, reply);
+                                      }});
+    node_ = started(std::move(options), port);
 }
 
 std::string FakeRegistry::url() const { return url_of(*node_); }
@@ -175,8 +190,16 @@ void FakeRegistry::on(std::uint16_t n, const Json& params, const celeritas::Repl
     } else if (n == 0x0e) {
         const bool first = params.at("after").as_number() == 0 && params.at("waitMs").as_number() > 0;
         Json messages = Json::array();
-        if (first) messages.push_back(R"({"type":"chat","load":0.5})");
-        else std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        if (first) {
+            messages.push_back(R"({"type":"chat","load":0.5})");
+            const auto input = fixture_input(fixture_permit("lictor-a", "claude", "delivery-1", "fixture"));
+            auto wrong = input;
+            wrong.set("conversation_id","b21224a6-6571-4a01-8088-07de07052365");
+            messages.push_back(lictor::js::stringify(wrong));
+            messages.push_back(lictor::js::stringify(input));
+            messages.push_back(lictor::js::stringify(input));
+            messages.push_back(R"({"type":"permission.answered","target_session_id":"lictor-a","request_id":"fixture","decision":"deny"})");
+        } else std::this_thread::sleep_for(std::chrono::milliseconds(20));
         reply.finish(encoded(Json::object({{"seq", first ? 1 : params.at("after").as_number()}, {"messages", messages}})));
     } else if (n == 0x0a) {
         reply.refuse({.code = kContract + 5, .retryable = false, .message = "the question is already closed", .diagnostics = {}});
