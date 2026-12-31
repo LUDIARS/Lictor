@@ -289,8 +289,9 @@ std::shared_ptr<Pty> spawn(const std::string& file, std::span<const std::string>
     ws.ws_row = static_cast<unsigned short>(opts.rows);
 
     // Block signals across fork so the child cannot run our handlers.
+    // (sigfillset and sigemptyset are macros on macOS, so they take no "::".)
     sigset_t all, old;
-    ::sigfillset(&all);
+    sigfillset(&all);
     ::pthread_sigmask(SIG_SETMASK, &all, &old);
 
     int master = -1;
@@ -301,7 +302,7 @@ std::shared_ptr<Pty> spawn(const std::string& file, std::span<const std::string>
             ::signal(s, SIG_DFL);
         }
         sigset_t none;
-        ::sigemptyset(&none);
+        sigemptyset(&none);
         ::pthread_sigmask(SIG_SETMASK, &none, nullptr);
         if (::chdir(cwd.c_str()) == -1) {
             ::perror("chdir(2) failed.");
@@ -411,7 +412,7 @@ void start_resize_watcher() {
         struct sigaction sa{};
         sa.sa_handler = on_winch;
         sa.sa_flags = SA_RESTART;
-        ::sigemptyset(&sa.sa_mask);
+        sigemptyset(&sa.sa_mask);
         ::sigaction(SIGWINCH, &sa, nullptr);
         std::thread([] {
             char buf[64];
