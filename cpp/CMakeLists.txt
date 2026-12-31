@@ -249,7 +249,11 @@ if(WIN32)
 else()
     target_link_libraries(lictor_core PUBLIC util)
 endif()
-if(COMMAND lorica_harden_target)
+# Lorica's hardening covers Windows and Linux and refuses any other platform. On
+# macOS the toolchain's own defaults apply, and the configure step says so.
+if(APPLE)
+    message(STATUS "Lictor: Lorica hardening does not support ${CMAKE_SYSTEM_NAME}; building with the toolchain defaults")
+else()
     lorica_harden_target(lictor_core)
 endif()
 

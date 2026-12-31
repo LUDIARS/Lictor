@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  PORTUS_REF: 32659970a4f9f148aab6de10033bbf2ea40adcc7 # サービスの鍵と証明書 (tls_self_signed) つき
+  PORTUS_REF: 81eae280bf5922cf59a92a5adc35a80cbcde0eae # サービスの鍵と証明書 (tls_self_signed) と macOS の組み立てつき
   LORICA_REF: bf6e494bb709b9c567e1f73c40968e35553dffe1 # 契約の実行時 (Lorica::contracts) つき
 
 jobs:
@@ -171,6 +171,42 @@ jobs:
         with:
           name: lictor-windows-x64
           path: lictor-windows-x64.zip
+
+  # Lorica の強化は macOS に対応しないので、強化なしで用意する (cpp/README.md の「ビルド」)。
+  # 組めることと試験だけを確かめ、実行ファイルは配らない。
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LUDIARS/Portus
+          ref: ${{ env.PORTUS_REF }}
+          path: .ci/portus
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LUDIARS/Lorica
+          ref: ${{ env.LORICA_REF }}
+          path: .ci/lorica
+          persist-credentials: false
+      - name: Install Lorica
+        run: |
+          cmake -S .ci/lorica -B lorica-build -DCMAKE_BUILD_TYPE=Release -DLORICA_BUILD_PROTECTION=OFF
+          cmake --build lorica-build
+          cmake --install lorica-build --prefix "$RUNNER_TEMP/lorica"
+      # 下限を指定し、新しい macOS でしか使えない標準ライブラリの部品が混ざれば失敗させる
+      - name: Configure
+        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 "-DPORTUS_SOURCE_DIR=$GITHUB_WORKSPACE/.ci/portus/cpp" "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/lorica;$(brew --prefix openssl@3)"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Run the executable
+        run: build/lictor-cpp --version
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

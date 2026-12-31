@@ -46,6 +46,19 @@ ctest --test-dir build --output-on-failure
 `lictor-link` の隣に Lorica の契約のライブラリ (Windows では `lorica_contracts.dll`) を置く。Lictor の実行ファイルは、これまでどおり 1 つで動く。
 `lictor-link` は、まだ配っていない。動かし方は [`../spec/interface/registry-link.md`](../spec/interface/registry-link.md)。
 
+macOS は Xcode 26 以降の Apple clang で組む (CI は arm64)。Lorica の強化は macOS に対応しないので、Lorica を強化なしで用意する。
+Lictor と Portus もコンパイラの既定のまま作られ、構成時にそう表示する。できたものは手元で組んで使い、GitHub Release には載せない。
+`lictor-link` は macOS では確かめていない。
+
+```sh
+xcode-select --install   # Xcode 26 以降が入っていれば要らない
+brew install cmake ninja openssl@3
+cmake -S <Lorica> -B lorica-build -DCMAKE_BUILD_TYPE=Release -DLORICA_BUILD_PROTECTION=OFF
+cmake --build lorica-build && cmake --install lorica-build --prefix <Lorica の install 先>
+cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPORTUS_SOURCE_DIR=<Portus>/cpp \
+  "-DCMAKE_PREFIX_PATH=<Lorica の install 先>;$(brew --prefix openssl@3)"
+```
+
 Windows は OpenSSL と C++ ランタイムを静的リンクする (vcpkg `x64-windows-static`、 /MT)。
 `v*` タグを打つと CI が Linux / Windows の実行ファイルを GitHub Release に載せる。
 
