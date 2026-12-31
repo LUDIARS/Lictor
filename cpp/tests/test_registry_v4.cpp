@@ -35,6 +35,8 @@ using Kind = portus::ServiceFrameKind;
 namespace reg = lictor::registry;
 constexpr auto session = "fixture";
 constexpr auto synthetic = "test-only";
+// SSL_R_TLSV1_ALERT_NO_APPLICATION_PROTOCOL has no name before OpenSSL 3.2; the number is the same.
+constexpr int kNoApplicationProtocol = SSL_AD_REASON_OFFSET + SSL_AD_NO_APPLICATION_PROTOCOL;
 struct Route {
     const char *id;
     const char *method;
@@ -335,7 +337,7 @@ bool negotiate(const Keys &own, const Keys &peer, const std::string &url, bool l
         SSL_set_app_data(ssl.get(), &accepted);
         ERR_clear_error();
         const int result = SSL_connect(ssl.get());
-        ok = legacy ? result != 1 && ERR_GET_REASON(ERR_peek_last_error()) == SSL_R_TLSV1_ALERT_NO_APPLICATION_PROTOCOL
+        ok = legacy ? result != 1 && ERR_GET_REASON(ERR_peek_last_error()) == kNoApplicationProtocol
                     : result == 1 && SSL_version(ssl.get()) == TLS1_3_VERSION && accepted.key_sha256 == peer.fingerprint;
     }
     close(fd);
