@@ -45,6 +45,7 @@ Lictor は、起動したセッションを Concordia に登録する。C++ 版�
 WebSocket の代わりに、Lictor から「ここまで受け取った。次があれば返してほしい」と聞く。登録先は 10 秒まで待ってから答える。
 
 - 配送には番号が付く。受け取り終えた番号だけを次の要求で告げるので、接続が切れても抜けない。
+- 受け取り終えた番号以下の応答に文が入っていたら、もう渡した物なので捨て、1 秒空けて聞き直す。
 - つながった直後に `{ type: "hello", registered: true }` を 1 度渡す。ほかの部分は、WebSocket のときと同じ順に動く。
 - 許可の答えも配送で届く。形は `{ type: "permission.answered", target_session_id, request_id, decision }` で、`decision` は `allow` か `deny`。
   効き方は sidecar の `POST /v1/internal/permission-response` と同じで、1 つの許可に 1 度だけ効く ([許可プロキシ](../feature/permission-proxy.md#経路))。
@@ -57,6 +58,8 @@ WebSocket の代わりに、Lictor から「ここまで受け取った。次が
 | 常駐が動いていない | 登録に失敗し、単独で動く |
 | 配送の途中で接続が切れる | つなぎ直した後、同じ番号の次から届く |
 | 登録先が止まっている | 登録に失敗し、単独で動く |
+| 受け取り終えた番号の応答がもう一度来る | 文を渡さない |
+| 渡された起動の札 (`CONCORDIA_SPAWN_ID`) を、登録先が断る | CLI を起動しない ([起動の札](session-launch.md#起動の札が断られたとき)) |
 | 登録の札が無い | 起動の段を知らせない |
 | 自分の許可への `permission.answered` が届く | `allow` は Enter、`deny` は ESC を 1 度だけ打つ |
 | 同じ答えがもう一度届く、知らない許可、ほかのセッション宛て、10 分を過ぎた許可 | 何も打たない |

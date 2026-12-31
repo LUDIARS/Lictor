@@ -190,6 +190,8 @@ void deliveries() {
     registry.answer_deliveries({
         {200, R"({"seq":0,"messages":[]})", {}},
         {200, R"({"seq":2,"messages":["{\"type\":\"chat\",\"n\":1}","{broken"]})", {}},
+        {200, R"({"seq":2,"messages":["{\"type\":\"chat\",\"n\":1}"]})", {}},
+        {200, R"({"seq":1,"messages":["{\"type\":\"chat\",\"n\":0}"]})", {}},
         {503, "", {}},
         {200, R"({"seq":2,"messages":[]})", {}},
         {200, R"({"seq":3,"messages":["{\"type\":\"chat\",\"n\":2}"]})", {}},
@@ -199,16 +201,17 @@ void deliveries() {
     std::vector<std::string> got;
     channel.attach({[&](const Json& m) { got.push_back(js::stringify(m)); }, [&] { got.emplace_back("disconnected"); }});
     check(channel.wait_until_open(2'000), "the channel opens with the first answer");
-    for (int i = 0; i < 400 && got.size() < 6; ++i) rt::sleep_ms(10);
+    for (int i = 0; i < 800 && got.size() < 6; ++i) rt::sleep_ms(10);
     const std::string hello = R"({"type":"hello","session_id":"lictor-a","registered":true})";
     check(got == std::vector<std::string>{hello, R"({"type":"chat","n":1})", "disconnected", hello, R"({"type":"chat","n":2})", "disconnected"},
-          "every message once, in order, across a lost connection");
+          "every message once, in order, across a lost connection and numbers that come back");
     std::vector<std::string> asked;
     for (const auto& s : registry.take()) {
         if (s.call.ends_with("/deliveries")) asked.push_back(s.body);
     }
-    check(asked.size() == 6 && asked[1] == R"({"after":0,"wait_ms":10000})" && asked[2] == R"({"after":2,"wait_ms":10000})" &&
-              asked[3] == R"({"after":2,"wait_ms":0})" && asked[5] == R"({"after":3,"wait_ms":10000})",
+    check(asked.size() == 8 && asked[1] == R"({"after":0,"wait_ms":10000})" && asked[2] == R"({"after":2,"wait_ms":10000})" &&
+              asked[4] == R"({"after":2,"wait_ms":10000})" && asked[5] == R"({"after":2,"wait_ms":0})" &&
+              asked[7] == R"({"after":3,"wait_ms":10000})",
           "each request says what has arrived; an ended session is not asked about again");
     check(!channel.wait_until_open(0), "and the channel stays closed");
     channel.close();

@@ -51,9 +51,17 @@ struct AnswerQuestionBody {
     Json to_json() const;
 };
 
-// true when Concordia accepted; false on refusal / outage. Never throws.
-bool post_answer_question(const std::string& base_url, const std::string& session_id, const AnswerQuestionBody& body,
+enum class AnswerPost {
+    accepted,
+    refused,  // the answer was not recorded: the registry said no, or never got it
+    unknown,  // sent, but no usable answer came back in time: it may have been recorded
+};
+
+// Never throws.
+AnswerPost post_answer_question(const std::string& base_url, const std::string& session_id, const AnswerQuestionBody& body,
                           const http::Headers& auth_headers = {});
+// Whether an incoming question.answered carries what `body` said.
+bool is_same_answer(const AnswerQuestionBody& body, double answer_index, const std::string& answer_text);
 // Best-effort; never throws.
 void post_resolve_question(const std::string& base_url, const std::string& session_id, double question_id,
                            const http::Headers& auth_headers = {});

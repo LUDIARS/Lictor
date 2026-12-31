@@ -26,6 +26,8 @@ ask マーカー由来の質問カードは 3 経路から答えられる — Di
 - 質問が開いている間、**自動 inject は pty に流さず保留**する
   ([askquestion-pending-gate.md](askquestion-pending-gate.md) の hold policy `"automatic"`)。
   人間の発言は保留しない — 会話まで止める必要は無い。
+- 記録の返事が 2 秒以内に来ない、または 5xx のときは、記録されたかもしれないと考える。同じ答えの `question.answered` が
+  後から届いても打たない。違う答えが届いたら、ほかの人の回答なので打つ。
 - 記録できなかった場合 (Concordia 不通、ボタン回答と競合して 409) は従来どおり resolve だけ通知し、
   古いボタンを失効させる。回答済みの質問を上書きしない。
 - リモート回答 (`question.answered`) を受けた時点で、その質問は開いている集合から外す。

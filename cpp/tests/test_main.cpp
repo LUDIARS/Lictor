@@ -36,6 +36,7 @@
 #include "portus/net.hpp"
 #include "check.hpp"
 #include "test_service_operation.hpp"
+#include "test_handled_events.hpp"
 #include "test_launch_stages.hpp"
 #include "test_work_chains.hpp"
 #include "test_link_pipe.hpp"
@@ -567,6 +568,7 @@ int main(int argc, char** argv) {
     lictor::tests::session_secret_requests();
     lictor::tests::session_registry_routing();
     lictor::tests::launch_stages();
+    lictor::tests::handled_events();
     lictor::tests::work_chains();
     lictor::tests::link_pipe();
     std::printf("%d checks, %d failures\n", lictor::tests::g_checks.load(), lictor::tests::g_failures.load());

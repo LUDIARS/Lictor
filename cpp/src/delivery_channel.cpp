@@ -113,6 +113,12 @@ void DeliveryChannel::run(const std::shared_ptr<State>& state) {
                 state->settle(true);
                 state->hand_over(Json::object({{"type", "hello"}, {"session_id", state->options.session_id}, {"registered", true}}));
             }
+            // Already handed over: an answer that came twice, or a registry that ignored `after`.
+            if (state->after > 0 && batch.seq <= state->after && !batch.messages.empty()) {
+                std::fputs("lictor: ignored deliveries that had already arrived.\n", stderr);
+                rt::sleep_ms(state->options.first_retry_ms);
+                continue;
+            }
             for (const auto& message : batch.messages) {
                 if (state->closed) return;
                 state->hand_over(message);

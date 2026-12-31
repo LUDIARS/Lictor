@@ -178,6 +178,7 @@ target_sources(lictor_core PRIVATE
     src/session_archive.cpp
     src/session_channel.cpp
     src/delivery_guard.cpp
+    src/handled_events.cpp
     src/session_collaboration.cpp
     src/session_dir.cpp
     src/session_end_skill.cpp
@@ -285,7 +286,7 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     add_executable(lictor_tests tests/test_main.cpp tests/test_session_secret.cpp tests/test_permission_answer.cpp tests/test_service_operation.cpp tests/test_session_registry.cpp
-        tests/test_launch_stages.cpp tests/test_work_chains.cpp tests/test_link_pipe.cpp)
+        tests/test_launch_stages.cpp tests/test_work_chains.cpp tests/test_link_pipe.cpp tests/test_handled_events.cpp)
     target_link_libraries(lictor_tests PRIVATE lictor_core ludiars_cxx_usage ludiars_cxx_warnings)
     ludiars_cxx_mark_warnings_compliant(lictor_tests)
     add_test(NAME lictor_tests

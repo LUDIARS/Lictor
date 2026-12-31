@@ -35,6 +35,11 @@ void set_notify(ReactorContext& ctx, const std::string& mark, int ttl_ms) {
 bool own(const Json* v, const ReactorContext& ctx) {
     return v && v->is_string() && ctx.own_session_id && v->as_string() == *ctx.own_session_id;
 }
+
+void left_out(const ReactorContext& ctx, const char* reason, const char* event_type, const std::optional<std::string>& source,
+              const std::string& body) {
+    if (ctx.on_drop) ctx.on_drop({"delivery", reason, event_type, source, static_cast<double>(str::utf16_length(body))});
+}
 }  // namespace
 
 void react_to_event(const Json& ev, ReactorContext& ctx) {
@@ -49,6 +54,16 @@ void react_to_event(const Json& ev, ReactorContext& ctx) {
         if (!text || !text->is_string() || text->as_string().empty()) return;
         std::optional<std::string> source;
         if (const Json* s = ev.find("source"); s && s->is_string()) source = s->as_string();
+        const Json* delivery = ev.find("delivery_id");
+        // Without an id nothing tells a repeat from a text that was meant to be sent twice.
+        if (ctx.handled && delivery && delivery->is_string() && !delivery->as_string().empty()) {
+            const auto seen = ctx.handled->inject(delivery->as_string(), text->as_string(), source);
+            if (seen != HandledEvents::Seen::first) {
+                left_out(ctx, seen == HandledEvents::Seen::repeated ? "duplicate_delivery" : "delivery_conflict", "session.inject", source,
+                         text->as_string());
+                return;
+            }
+        }
         if (ctx.on_inject) ctx.on_inject(text->as_string(), source);
         return;
     }
@@ -78,6 +93,11 @@ void react_to_event(const Json& ev, ReactorContext& ctx) {
         const double index = is_integer(idx) ? idx->as_number() : -1;
         const Json* text = ev.find("answer_text");
         AnswerQuestion a{qid->as_number(), index, text && text->is_string() ? text->as_string() : ""};
+        // A question is answered once, so a second answer to the same one is a repeat.
+        if (ctx.handled && !ctx.handled->answer(a.question_id)) {
+            left_out(ctx, "duplicate_delivery", "question.answered", std::nullopt, a.text);
+            return;
+        }
         if (ctx.on_answer_question) ctx.on_answer_question(a);
         return;
     }

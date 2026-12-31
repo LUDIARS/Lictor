@@ -6,6 +6,8 @@
 #include <string>
 
 #include "lictor/auto_title.hpp"
+#include "lictor/handled_events.hpp"
+#include "lictor/inject_report.hpp"
 #include "lictor/jsutil.hpp"
 #include "lictor/meta.hpp"
 
@@ -48,6 +50,8 @@ struct ReactorContext {
     std::function<void(const TaskCompletion&)> on_task_completion;                                     // optional
     // optional: the answer to a permission this session asked for; decision is "allow" or "deny"
     std::function<void(const std::string& request_id, const std::string& decision)> on_answer_permission;
+    HandledEvents* handled = nullptr;                // optional: what this session has already acted on
+    std::function<void(const InjectDrop&)> on_drop;  // optional: an event left out because of `handled`
     std::function<void()> on_stop;  // optional: whoever launched this session asks it to end
 };
 
