@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  PORTUS_REF: f859e0d72f5e6010104748a3941df8bfdab27138 # サービスの鍵と証明書 (tls_self_signed) と macOS の組み立てつき
+  PORTUS_REF: 81eae280bf5922cf59a92a5adc35a80cbcde0eae # サービスの鍵と証明書 (tls_self_signed) と macOS の組み立てつき
   LORICA_REF: bf6e494bb709b9c567e1f73c40968e35553dffe1 # 契約の実行時 (Lorica::contracts) つき
 
 jobs:
