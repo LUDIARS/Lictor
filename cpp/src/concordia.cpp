@@ -153,6 +153,11 @@ ConcordiaProxyResponse ConcordiaClient::proxy_taskflow_task(const std::string& i
 
 RegisteredSession ConcordiaClient::register_session(const ConcordiaSessionRegister& payload,
                                                     const std::optional<std::string>& owner_stamp) {
+    if (!cfg.registry_url.empty()) {
+        registered_provider_.reset();
+        session_id_.reset();
+        session_secret_.reset();
+    }
     const std::string path = "/v1/sessions";
     http::Request req;
     req.method = "POST";
@@ -160,9 +165,18 @@ RegisteredSession ConcordiaClient::register_session(const ConcordiaSessionRegist
     // The stamp proves the launch to Concordia; another registry has no use for it.
     if (cfg.registry_url.empty()) req.headers = build_register_headers(payload.metadata, owner_stamp);
     const Json res = read_reply(send(cfg.session_url() + path, req, owner_stamp), req.method, path, false, owner_stamp);
-    session_id_ = payload.id;
     const Json* secret = res.find("session_secret");
-    session_secret_ = normalize_session_secret(secret && secret->is_string() ? std::optional(secret->as_string()) : std::nullopt);
+    auto credential = normalize_session_secret(secret && secret->is_string() ? std::optional(secret->as_string()) : std::nullopt);
+    if (!cfg.registry_url.empty()) {
+        const auto* session = res.find("session");
+        const auto* id = session && session->is_object() ? session->find("id") : nullptr;
+        const auto* provider = id ? session->find("provider") : nullptr;
+        if (payload.id.empty() || !id || *id != Json(payload.id) || !credential || (provider && *provider != Json(payload.provider)))
+            throw ConcordiaError(ConcordiaError::Kind::outcome_unknown, "registry did not confirm the requested session");
+        registered_provider_ = std::make_shared<const std::string>(payload.provider);
+    }
+    session_id_ = payload.id;
+    session_secret_ = std::move(credential);
     RegisteredSession out;
     out.id = payload.id;
     const Json* persona = res.find("persona");
@@ -183,6 +197,7 @@ RegisteredSession ConcordiaClient::register_session(const ConcordiaSessionRegist
 }
 
 std::optional<Json> ConcordiaClient::unregister(const std::string& id) {
+    if (session_id_ == id) registered_provider_.reset();
     // Best-effort — server may already have GC'd if WS connection dropped.
     try {
         return fetch_json("DELETE", "/v1/sessions/" + enc(id), std::nullopt, kUnregisterTimeoutMs);

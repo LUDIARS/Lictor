@@ -8,6 +8,7 @@
 #include <string>
 
 #include "lictor/concordia.hpp"
+#include "lictor/delivery_guard.hpp"
 #include "lictor/session_event_relay.hpp"
 
 namespace lictor {
@@ -21,6 +22,7 @@ public:
 
 // options.session_id is ignored (session_id wins), as in the TS Omit<>.
 SessionChannel open_session_channel(ConcordiaClient& client, const std::string& session_id,
-                                    const std::optional<std::string>& enrollment, SessionEventRelayOptions options);
+                                    const std::optional<std::string>& enrollment, SessionEventRelayOptions options,
+                                    DeliveryGuard fallback = {});
 
 }  // namespace lictor

@@ -177,6 +177,7 @@ target_sources(lictor_core PRIVATE
     src/send_file_relay.cpp
     src/session_archive.cpp
     src/session_channel.cpp
+    src/delivery_guard.cpp
     src/session_collaboration.cpp
     src/session_dir.cpp
     src/session_end_skill.cpp
@@ -294,6 +295,31 @@ if(BUILD_TESTING)
         lictor_copy_contracts_runtime(lictor_registry_tests)
         add_test(NAME lictor_registry_tests COMMAND lictor_registry_tests)
         set_tests_properties(lictor_registry_tests PROPERTIES TIMEOUT 120)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            find_package(OpenSSL 3 REQUIRED COMPONENTS SSL)
+            add_executable(lictor_registry_v4 tests/test_registry_v4.cpp tests/link_fakes.cpp)
+            target_link_libraries(lictor_registry_v4 PRIVATE lictor_registry Celeritas::celeritas OpenSSL::SSL ludiars_cxx_usage ludiars_cxx_warnings)
+            ludiars_cxx_mark_warnings_compliant(lictor_registry_v4)
+            function(lictor_v4_case id)
+                add_test(NAME sfpc4.${id} COMMAND lictor_registry_v4 ${id})
+                set_tests_properties(sfpc4.${id} PROPERTIES TIMEOUT 25 LABELS sfpc4)
+            endfunction()
+            foreach(side request response)
+                foreach(id 0501 0502 0503 0901 0902 0903 0904 0905 0906 0907 0908 0909 090a 090b 090c 090d 090e 090f
+                           fragment order duplicate timeout crc zero-id limit length)
+                    lictor_v4_case(${side}.${id})
+                endforeach()
+            endforeach()
+            foreach(id 0901 0902 0903 0904 0905 0906 0907)
+                lictor_v4_case(response.error-${id})
+            endforeach()
+            foreach(id request.unknown request.invalid-auth response.bad-messages response.bad-reply response.duplicate-answer
+                       both.v3 both.parallel both.expired both.reconnect
+                       request.direct request.unapproved request.mismatch response.no-ledger response.replayed
+                       response.conflict response.changed-pin both.restart both.concurrent)
+                lictor_v4_case(${id})
+            endforeach()
+        endif()
         # Needs an administrator and several accounts: tests/link-accounts.sh and .ps1 run it, not ctest.
         add_executable(lictor_link_accounts_test tests/link_accounts_test.cpp tests/link_fakes.cpp $<IF:$<BOOL:${WIN32}>,tests/run_as_win.cpp,tests/run_as_posix.cpp>)
         target_link_libraries(lictor_link_accounts_test PRIVATE lictor_registry Celeritas::celeritas OpenSSL::Crypto ludiars_cxx_usage ludiars_cxx_warnings)

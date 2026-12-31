@@ -101,7 +101,18 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/lictor-tests.xml"
+      - name: Verify SFPC v4 results
+        if: always()
+        run: python3 cpp/tests/registry_report.py "$RUNNER_TEMP/lictor-tests.xml" "$RUNNER_TEMP/sfpc4.json"
+      # The release job attaches every artifact on version tags. Keep test evidence in CI.
+      - uses: actions/upload-artifact@v4
+        if: always() && !startsWith(github.ref, 'refs/tags/')
+        with:
+          name: lictor-sfpc4
+          path: ${{ runner.temp }}/sfpc4.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Test the link with several accounts
         run: sudo sh cpp/tests/link-accounts.sh build
 

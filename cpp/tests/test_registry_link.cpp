@@ -21,6 +21,7 @@
 #include "lictor/rt.hpp"
 #include "lictor/session_channel.hpp"
 #include "link_fakes.hpp"
+#include "delivery_fixture.hpp"
 #include "link_folder.hpp"
 
 using lictor::tests::check;
@@ -123,13 +124,47 @@ void requests(Caller& caller, lictor::tests::FakeRegistry& registry) {
     const lictor::Json frame = lictor::Json::object({{"text", std::string(300'000, 'f') + "end"}});
     check(caller.client->fetch_json("POST", "/v1/sessions/lictor-a/transcript-frame", frame, 5'000) == frame, "a long body arrives whole, and so does a long answer");
 
-    lictor::SessionChannel channel = lictor::open_session_channel(*caller.client, "lictor-a", std::nullopt, {});
-    std::vector<std::string> got;
-    channel.attach({[&](const lictor::Json& m) { got.push_back(m.at("type").as_string()); }, [] {}});
-    check(channel.wait_until_open(5'000), "the channel opens");
-    for (int i = 0; i < 300 && got.size() < 2; ++i) lictor::rt::sleep_ms(10);
-    check(got == std::vector<std::string>{"hello", "chat"}, "a delivery arrives");
-    channel.close();
+    lictor::SessionPatch patch;
+    patch.current_task = "fixture-monitor";
+    caller.client->patch_session("lictor-a", patch);
+    lictor::ConcordiaEventPayload event;
+    event.kind = "lictor.inject.dropped";
+    event.payload = lictor::Json::object({{"stage","delivery"},{"reason","duplicate_delivery"},{"event_type","session.inject"}});
+    const auto reply = caller.client->event("lictor-a", event);
+    const auto calls = registry.take();
+    const auto observed = [&](std::uint16_t op, const lictor::Json& expected) {
+        return std::ranges::any_of(calls, [&](const auto& call) {
+            return call.first == op && call.second.at("session") == lictor::Json("lictor-a") &&
+                   lictor::js::parse(call.second.at("body").as_string()) == expected;
+        });
+    };
+    check(observed(3, patch.to_json()) && observed(5, event.to_json()) && reply.at("ok") == lictor::Json(true),
+          "session status and event round trip over the pipe and WSS");
+
+    lictor::tests::DeliveryFixture store;
+    for (int pass = 0; pass != 3; ++pass) {
+        lictor::DeliveryGuard guard;
+        if (pass != 0) {
+            guard.ledger = store.path;
+            guard.lookup = [](const std::string&) { return lictor::tests::fixture_permit("lictor-a","claude","delivery-1","fixture"); };
+        }
+        std::vector<std::string> got, dropped;
+        lictor::SessionEventRelayOptions opts;
+        opts.on_drop = [&](const lictor::InjectDrop& drop) { dropped.push_back(drop.reason); };
+        auto channel = lictor::open_session_channel(*caller.client, "lictor-a", std::nullopt, opts, guard);
+        channel.attach({[&](const lictor::Json& m) { got.push_back(m.at("type").as_string()); }, [] {}});
+        check(channel.wait_until_open(5'000), "the channel opens");
+        for (int i = 0; i < 300 && (got.empty() || got.back() != "permission.answered"); ++i) lictor::rt::sleep_ms(10);
+        channel.close();
+        std::vector<std::string> expected{"hello","chat"};
+        if (pass == 1) expected.push_back("session.inject");
+        expected.push_back("permission.answered");
+        check(got == expected, "observation survives refusal; input handed over on authorized first delivery only");
+        std::vector<std::string> reasons{"input_not_authorized"};
+        if (pass != 1) reasons.push_back(pass == 0 ? "input_not_authorized" : "duplicate_delivery");
+        reasons.push_back(pass == 0 ? "input_not_authorized" : "duplicate_delivery");
+        check(dropped == reasons, "unapproved, foreign and replayed inputs are reported");
+    }
 }
 
 void credentials(const Caller& caller, lictor::tests::FakeAuthority& authority) {
@@ -175,6 +210,11 @@ int main() {
         auto carried = std::make_unique<reg::RegistryLink>(options());
         check(carried->fingerprint() == own.fingerprint, "the fingerprint to register");
         const std::string account = wire::own_account();
+        bool denied = false;
+        try {
+            (void)wire::load_link_target({{lictor::kRegistryServiceEnv, "registry"}, {"LICTOR_REGISTRY_LINK_ACCOUNT",account}});
+        } catch (const wire::LinkError&) { denied = true; }
+        check(denied, "production link configuration rejects a shared account");
         wire::LinkServer server(wire::listen_on(folder.pipe(), account),
                                 {.client = account,
                                  .registry = "registry",
@@ -206,6 +246,7 @@ int main() {
         server.stop();
         lictor::http::mount(lictor::kRegistryBase, {});
     }
+    if (lictor::tests::g_failures == 0) std::puts("SFPC4_OBSERVATION_VERIFIED");
     std::printf("%d checks, %d failures\n", lictor::tests::g_checks.load(), lictor::tests::g_failures.load());
     lictor::rt::exit_process(lictor::tests::g_failures == 0 ? 0 : 1);
 }
