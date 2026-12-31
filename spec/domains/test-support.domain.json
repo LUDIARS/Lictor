@@ -5,7 +5,7 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)cpp/tests/(?!test_(?:launch_stages|link_pipe|permission_answer|registry_link|service_operation|session_registry|session_secret|work_chains)\\.|link_accounts_test\\.)[^/]+$"
+      "pathPattern": "(^|/)cpp/tests/(?!test_(?:handled_events|launch_stages|link_pipe|permission_answer|registry_link|service_operation|session_registry|session_secret|work_chains)\\.|link_accounts_test\\.)[^/]+$"
     }
   ],
   "specRefs": [

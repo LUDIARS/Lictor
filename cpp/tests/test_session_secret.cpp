@@ -210,7 +210,7 @@ void session_secret_requests() {
         AnswerQuestionBody answer;
         answer.question_id = 7;
         answer.other_text = "a";
-        check(post_answer_question(base, id, answer, headers()), "the answer is accepted");
+        check(post_answer_question(base, id, answer, headers()) == AnswerPost::accepted, "the answer is accepted");
         post_resolve_question(base, id, 7, headers());
         OrderedTranscriptSinkOptions sink;
         sink.base_url = base;

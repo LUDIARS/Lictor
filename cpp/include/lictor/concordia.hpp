@@ -80,6 +80,10 @@ class ConcordiaClient {
 public:
     explicit ConcordiaClient(ConcordiaConfig cfg) : cfg(std::move(cfg)) {}
     const ConcordiaConfig cfg;
+    std::weak_ptr<const std::string> registered_provider(const std::string& id) const {
+        if (session_id_ != id || !session_secret_) return {};
+        return registered_provider_;
+    }
 
     // owner_stamp is sent only when the metadata has no concordia_spawn_id. Keeps
     // the session_secret of the reply for the requests that follow.
@@ -138,6 +142,7 @@ private:
     ConcordiaProxyResponse proxy_session_post(const std::string& id, const std::string& path, Json payload,
                                               const char* id_field, int timeout_ms);
 
+    std::shared_ptr<const std::string> registered_provider_;
     std::optional<std::string> session_id_;
     std::optional<std::string> session_secret_;  // memory only: never log or return it
 };

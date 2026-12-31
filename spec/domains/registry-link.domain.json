@@ -5,7 +5,7 @@
   "templateRules": [],
   "membership": [
     { "pathPattern": "(^|/)cpp/(?:include/lictor|src)/link/[a-z_]+\\.(?:cpp|hpp)$" },
-    { "pathPattern": "(^|/)cpp/tests/(?:test_link_pipe|test_registry_link|link_accounts_test)\\.(?:cpp|hpp)$" }
+    { "pathPattern": "(^|/)cpp/tests/(?:test_link_pipe|test_registry_link|test_registry_v4|link_accounts_test)\\.(?:cpp|hpp)$" }
   ],
   "cardTemplate": "Summarise the registry-link domain: one lictor-link per PC, under an account of its own, holds Lictor's service key and credential; Lictors only hand it requests about their sessions over a pipe whose two ends check each other's account.",
   "specRefs": [

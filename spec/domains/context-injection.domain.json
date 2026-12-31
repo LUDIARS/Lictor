@@ -5,7 +5,10 @@
   "templateRules": [],
   "membership": [
     {
-      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:conflict_watcher|delegation_inject|event_reactor|fs_rpc|harness_hook|initial_prompt|initial_prompt_echo|inject_origin|inject_report|memory_loader|pending_stat_instructions|pending_tasks|skill_injector|startup_inject_gate)\\.(?:cpp|hpp)$"
+      "pathPattern": "(^|/)cpp/(?:include/lictor|src)/(?:conflict_watcher|delegation_inject|event_reactor|fs_rpc|handled_events|harness_hook|initial_prompt|initial_prompt_echo|inject_origin|inject_report|memory_loader|pending_stat_instructions|pending_tasks|skill_injector|startup_inject_gate)\\.(?:cpp|hpp)$"
+    },
+    {
+      "pathPattern": "(^|/)cpp/tests/test_handled_events\\.(?:cpp|hpp)$"
     }
   ],
   "specRefs": [

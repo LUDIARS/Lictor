@@ -201,7 +201,7 @@ Json AnswerQuestionBody::to_json() const {
     return o;
 }
 
-bool post_answer_question(const std::string& base_url, const std::string& session_id, const AnswerQuestionBody& body,
+AnswerPost post_answer_question(const std::string& base_url, const std::string& session_id, const AnswerQuestionBody& body,
                           const http::Headers& auth_headers) {
     try {
         const std::string url = session_url(base_url, session_id, "/answer-question");
@@ -210,10 +210,20 @@ bool post_answer_question(const std::string& base_url, const std::string& sessio
         req.body = js::stringify(body.to_json());
         req.headers = auth_headers;
         req.timeout_ms = POST_TIMEOUT_MS;
-        return http::request(url, req).ok();
+        const http::Response res = http::request(url, req);
+        if (res.ok()) return AnswerPost::accepted;
+        return res.status >= 500 ? AnswerPost::unknown : AnswerPost::refused;
+    } catch (const http::NetworkError& e) {
+        return e.maybe_sent ? AnswerPost::unknown : AnswerPost::refused;
     } catch (...) {
-        return false;  // best-effort
+        return AnswerPost::refused;  // best-effort
     }
+}
+
+bool is_same_answer(const AnswerQuestionBody& body, double answer_index, const std::string& answer_text) {
+    if (body.answer_index) return *body.answer_index == answer_index;
+    if (body.answer_indices) return !body.answer_indices->empty() && body.answer_indices->front() == answer_index;
+    return body.other_text && str::trim(*body.other_text) == str::trim(answer_text);
 }
 
 void post_resolve_question(const std::string& base_url, const std::string& session_id, double question_id,

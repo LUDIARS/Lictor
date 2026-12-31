@@ -23,6 +23,13 @@ void merge_into(Json& dst, const Json& src) {
 }
 }  // namespace
 
+bool launch_ticket_refused(const ConcordiaError& refusal, const proc::Env& env) {
+    if (refusal.kind != ConcordiaError::Kind::rejected || (refusal.status != 401 && refusal.status != 409)) return false;
+    // Inside a wrapped CLI the ticket is only inherited: whoever types `lictor` there starts work of their own.
+    if (const auto outer = env.find("LICTOR_PID"); outer != env.end() && !str::trim(outer->second).empty()) return false;
+    return concordia_spawn_session_metadata(env).find("concordia_spawn_id") != nullptr;
+}
+
 void unregister_concordia_session(const std::shared_ptr<ConcordiaSlot>& concordia) {
     if (!concordia) return;
     try {
@@ -86,7 +93,7 @@ std::shared_ptr<ConcordiaSlot> try_register_concordia(const Meta& meta, const Pr
         SessionEventRelayOptions ro;
         ro.on_drop = [report](const InjectDrop& drop) { report(kInjectDroppedKind, inject_drop_payload(drop)); };
         ro.log = [](const std::string& m) { std::fputs(("lictor: " + m + "\n").c_str(), stderr); };
-        SessionChannel channel = open_session_channel(*client, sid, enrollment, std::move(ro));
+        SessionChannel channel = open_session_channel(*client, sid, enrollment, std::move(ro), extras.fallback);
         channel.wait_until_open(kSessionChannelOpenWaitMs);
 
         auto slot = std::make_shared<ConcordiaSlot>();
@@ -98,6 +105,12 @@ std::shared_ptr<ConcordiaSlot> try_register_concordia(const Meta& meta, const Pr
         slot->channel = std::move(channel);
         return slot;
     } catch (const std::exception& e) {
+        const auto* refusal = dynamic_cast<const ConcordiaError*>(&e);
+        if (extras.starts_cli && refusal && launch_ticket_refused(*refusal, proc::current_env())) {
+            throw LaunchTicketRefused("the registry turned this launch down (HTTP " + std::to_string(refusal->status) +
+                                      "): its launch ticket is unknown or already used. Not starting the CLI, so that the "
+                                      "same work does not run twice; launch it again from where it was started.");
+        }
         std::fputs((std::string("lictor: Concordia registration failed (") +
                     redact_secrets(e.what(), std::array{extras.owner_stamp}) +
                     "); continuing without coordinator integration.\n")

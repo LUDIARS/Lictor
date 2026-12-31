@@ -56,9 +56,25 @@ Lictor が reactor を組めるのは sidecar と skill の準備後なので、
 | `question_gate` | `hold_queue_full` | [許可を待つ間の保留](permission-hold.md) (上限 50 件) があふれ、古いものを捨てた |
 | `question_gate` | `session_ending` | 質問か許可が済む前に終了した |
 | `delivery` | `pty_not_attached` | 書き込み先の pty が無い |
+| `delivery` | `duplicate_delivery` | 同じ `delivery_id` の inject か、答え済みの質問への回答がもう一度届いた ([二度届いたとき](#二度届いたとき)) |
+| `delivery` | `delivery_conflict` | 知っている `delivery_id` が、違う本文か `source` で届いた |
 
 起動直後の保留に載せた回答を捨てた場合、`event_type` は `session.inject`、`source` は
 `concordia-question-answer` になる。
+
+### 二度届いたとき
+
+| 届いた物 | 見分け方 | 二度目 |
+|---|---|---|
+| `session.inject` で `delivery_id` (空でない文字列) がある | `delivery_id` | 打たない |
+| `session.inject` で `delivery_id` が無い | 見分けない。本文が同じだけでは、わざと二度送った文と区別できない | 打つ (従来どおり) |
+| `question.answered` | `question_id`。1 つの質問の答えは 1 つ | 打たない |
+
+- 今の Concordia は inject に `delivery_id` を付けないので、同じ inject を二度流せば二度打つ。
+- 覚えるのは 1 つの Lictor の間だけで、種類ごとに新しい方から 1024 件。Lictor を起動し直すとセッション ID が変わり、
+  前の宛先の物は届かない。
+- 受けた時点で「一度目」とする。その後で保留があふれるなどして捨てた inject は、上の通知を見て新しい `delivery_id` で送り直す。
+  pty が無くて打てなかった回答だけは、同じ質問の回答をもう一度受ける。
 
 ### 範囲外
 

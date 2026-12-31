@@ -339,6 +339,8 @@ struct WrapState {
     bool saw_session_turn = false;
     std::set<long long> marker_question_ids;
     std::set<long long> locally_answered_marker_question_ids;
+    std::map<long long, AnswerQuestionBody> unconfirmed_local_answers;  // sent, but the registry did not say whether it took them
+    HandledEvents handled;
     std::vector<std::pair<long long, AskMarker>> open_marker_questions;  // Map (insertion order)
     std::set<long long> picker_question_ids;
     std::function<bool()> startup_boot_check = [] { return true; };
@@ -391,6 +393,7 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
     // Before anything reads the environment or starts a child: no wrapped AI may inherit the stamp.
     ConcordiaRegistrationExtras registration;
     registration.owner_stamp = take_owner_stamp_from_process();
+    registration.starts_cli = true;
     const proc::Env process_env = proc::current_env();
 
     console::enable_vt_output();
@@ -671,6 +674,11 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                     }
                 });
             };
+            rc.handled = &S->handled;
+            rc.on_drop = [report_inject_drop](const InjectDrop& drop) {
+                err("lictor: ignored " + drop.event_type + " (reason=" + drop.reason + ", source=" + log_safe_source(drop.source) + ")\n");
+                report_inject_drop(drop);
+            };
             if (S->stages) rc.on_stop = [ctx, S] { end_session(ctx, S, "stopped-by-launcher"); };
             rc.on_inject = [initial_prompt_echo](const std::string& text, const std::optional<std::string>& source) {
                 const std::string safe = sanitize_key_seq(text);
@@ -695,9 +703,10 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                 if (!early.empty() &&
                     hold_answer_until_ready(*startup_inject_gate, early,
                                             S->marker_question_ids.count(qid) || S->picker_question_ids.count(qid) ||
-                                                S->locally_answered_marker_question_ids.count(qid)))
+                                                S->locally_answered_marker_question_ids.count(qid) || S->unconfirmed_local_answers.count(qid)))
                     return;
                 if (!ctx->pty_writer) {
+                    S->handled.forget_answer(aq.question_id);
                     err("lictor: dropped answer \xE2\x80\x94 pty not attached (qid=" + js::to_string(Json(aq.question_id)) +
                         ")\n");
                     report_inject_drop(InjectDrop{"delivery", "pty_not_attached", "question.answered", std::nullopt,
@@ -710,6 +719,8 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                     return pending_question_gate->permission_open() && pending_question_gate->should_defer(safe, InjectHoldOrigin{true, source});
                 };
                 if (S->locally_answered_marker_question_ids.erase(qid)) return;
+                // The registry took the answer typed here after all; somebody else's answer still goes in.
+                if (const auto own = S->unconfirmed_local_answers.extract(qid); !own.empty() && is_same_answer(own.mapped(), aq.index, aq.text)) return;
                 const std::string qid_text = js::to_string(Json(aq.question_id));
                 if (S->marker_question_ids.count(qid)) {
                     S->marker_question_ids.erase(qid);
@@ -1206,9 +1217,11 @@ void run_wrapped(std::span<const std::string> args, const ProviderConfig& provid
                 pending_question_gate->resolve_question(marker_gate_id(qid));
                 const AnswerQuestionBody b = *body;
                 rt::spawn([S, concordia_base_url, id, b, qid, auth = client->session_auth_headers()] {
-                    const bool ok = post_answer_question(concordia_base_url, id, b, auth);
-                    if (!ok) {
-                        S->locally_answered_marker_question_ids.erase(qid);
+                    const AnswerPost posted = post_answer_question(concordia_base_url, id, b, auth);
+                    if (posted != AnswerPost::accepted) {
+                        // Still in the set: its question.answered has not come yet, and may do so late.
+                        if (S->locally_answered_marker_question_ids.erase(qid) && posted == AnswerPost::unknown)
+                            S->unconfirmed_local_answers.insert_or_assign(qid, b);
                         try {
                             post_resolve_question(concordia_base_url, id, static_cast<double>(qid), auth);
                         } catch (...) {
